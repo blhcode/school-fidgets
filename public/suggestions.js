@@ -45,6 +45,19 @@ async function loadSuggestions() {
   renderGroups(data.groups || []);
 }
 
+async function loadShopName() {
+  try {
+    const response = await shopFetch("/api/items");
+    const catalog = await response.json();
+    if (catalog.shopName) {
+      document.getElementById("shop-name").textContent = catalog.shopName;
+      document.title = `Suggestions · ${catalog.shopName}`;
+    }
+  } catch (error) {
+    return;
+  }
+}
+
 async function sendSuggestion(text) {
   showError("");
   showOk("");
@@ -78,6 +91,7 @@ form.addEventListener("submit", (event) => {
   sendSuggestion(textEl.value);
 });
 
+loadShopName();
 loadSuggestions().catch(() => {
   showError("Could not load suggestions.");
 });
