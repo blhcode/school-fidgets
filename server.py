@@ -73,6 +73,8 @@ def load_catalog():
     if not str(catalog.get("pickup") or "").strip():
         catalog["pickup"] = DEFAULT_PICKUP
     items = catalog.get("items") or []
+    for item in items:
+        migrate_item_stock(item)
     by_id = {item["id"]: item for item in items if item.get("id")}
     return catalog, by_id
 
@@ -89,7 +91,7 @@ def parse_stock(value):
     return stock
 
 
-def stock_left(item) -> int | None:
+def product_stock_left(item) -> int | None:
     if not item or item.get("inStock") is False:
         return 0
     if "stock" not in item or item.get("stock") is None:
@@ -100,63 +102,176 @@ def stock_left(item) -> int | None:
     return parsed
 
 
-def sold_out_colours(item) -> list[str]:
+def colour_entry(item, colour: str):
+    stock_map = item.get("colourStock") if item else None
+    if not isinstance(stock_map, dict) or not colour:
+        return None
+    if colour in stock_map:
+        return stock_map.get(colour)
+    key = next((entry for entry in stock_map if str(entry).lower() == colour.lower()), None)
+    return stock_map.get(key) if key else None
+
+
+def colour_stock_left(item, colour: str) -> int | None:
+    if not item:
+        return 0
     colours = item.get("colours") or []
-    wanted = {str(colour).lower() for colour in item.get("soldOutColours") or []}
-    return [colour for colour in colours if colour.lower() in wanted]
+    if not colours or not colour:
+        return product_stock_left(item)
+    entry = colour_entry(item, colour)
+    if isinstance(entry, dict):
+        if entry.get("soldOut"):
+            return 0
+        if "stock" not in entry or entry.get("stock") is None:
+            return None
+        parsed = parse_stock(entry.get("stock"))
+        if parsed is False or parsed is None:
+            return 0
+        return parsed
+    if item.get("inStock") is False:
+        return 0
+    sold = {str(value).lower() for value in item.get("soldOutColours") or []}
+    if colour.lower() in sold:
+        return 0
+    return product_stock_left(item)
 
 
 def colour_sold_out(item, colour: str) -> bool:
     if not colour:
-        return False
-    return colour.lower() in {entry.lower() for entry in sold_out_colours(item)}
+        return not item_available(item)
+    left = colour_stock_left(item, colour)
+    return not (left is None or left > 0)
 
 
 def item_available(item) -> bool:
-    left = stock_left(item)
-    if not (left is None or left > 0):
-        return False
     colours = item.get("colours") or []
-    if colours and all(colour_sold_out(item, colour) for colour in colours):
-        return False
-    return True
+    if not colours:
+        left = product_stock_left(item)
+        return left is None or left > 0
+    return any(not colour_sold_out(item, colour) for colour in colours)
 
 
-def needed_stock(lines) -> dict[str, int]:
-    counts: dict[str, int] = {}
+def migrate_item_stock(item) -> dict:
+    colours = item.get("colours") or []
+    if not colours:
+        item.pop("colourStock", None)
+        item.pop("soldOutColours", None)
+        return item
+    existing = item.get("colourStock") if isinstance(item.get("colourStock"), dict) else {}
+    sold = {str(colour).lower() for colour in item.get("soldOutColours") or []}
+    product_out = item.get("inStock") is False
+    product_stock = parse_stock(item.get("stock")) if "stock" in item else None
+    if product_stock is False:
+        product_stock = 0
+    colour_stock = {}
+    for colour in colours:
+        raw = existing.get(colour)
+        if raw is None:
+            match = next((key for key in existing if str(key).lower() == colour.lower()), None)
+            raw = existing.get(match) if match else None
+        if isinstance(raw, dict):
+            stock = parse_stock(raw.get("stock")) if "stock" in raw else None
+            if stock is False:
+                stock = 0
+            sold_out = bool(raw.get("soldOut")) or stock == 0
+        elif raw is not None:
+            stock = parse_stock(raw)
+            if stock is False:
+                stock = 0
+            sold_out = stock == 0
+        else:
+            stock = product_stock
+            sold_out = product_out or colour.lower() in sold or stock == 0
+        entry = {"soldOut": bool(sold_out)}
+        if stock is not None:
+            entry["stock"] = stock
+        colour_stock[colour] = entry
+    item["colourStock"] = colour_stock
+    item.pop("stock", None)
+    item.pop("soldOutColours", None)
+    item["inStock"] = item_available(item)
+    return item
+
+
+def parse_colour_stock(raw, colours: list[str], name: str):
+    source = raw if isinstance(raw, dict) else {}
+    colour_stock = {}
+    for colour in colours:
+        entry_raw = source.get(colour)
+        if entry_raw is None:
+            match = next((key for key in source if str(key).lower() == colour.lower()), None)
+            entry_raw = source.get(match) if match else {}
+        if not isinstance(entry_raw, dict):
+            entry_raw = {"stock": entry_raw}
+        stock = parse_stock(entry_raw.get("stock")) if "stock" in entry_raw else None
+        if stock is False:
+            return None, f"How many available for {name} in {colour} must be between 0 and {MAX_STOCK}."
+        sold_out = bool(entry_raw.get("soldOut")) or stock == 0
+        entry = {"soldOut": sold_out}
+        if stock is not None:
+            entry["stock"] = stock
+        colour_stock[colour] = entry
+    return colour_stock, None
+
+
+def needed_stock(lines) -> dict[tuple[str, str], int]:
+    counts: dict[tuple[str, str], int] = {}
     for line in lines:
         item_id = str(line.get("itemId") or "")
-        counts[item_id] = counts.get(item_id, 0) + int(line.get("quantity") or 0)
+        colour = str(line.get("colour") or "")
+        key = (item_id, colour)
+        counts[key] = counts.get(key, 0) + int(line.get("quantity") or 0)
     return counts
 
 
 def stock_error(lines, by_id) -> str | None:
-    for item_id, needed in needed_stock(lines).items():
+    for (item_id, colour), needed in needed_stock(lines).items():
         item = by_id.get(item_id)
         if not item:
             return "One of the items is no longer in the shop."
-        left = stock_left(item)
+        left = colour_stock_left(item, colour)
         if left is None:
             continue
         if needed > left:
+            label = f"{item['name']} in {colour}" if colour else item["name"]
             if left <= 0:
-                return f"{item['name']} is out of stock."
+                return f"{label} is sold out." if colour else f"{item['name']} is out of stock."
             noun = "one" if left == 1 else str(left)
-            return f"Only {noun} {item['name']} left."
+            return f"Only {noun} {label} left."
     return None
 
 
 def deduct_stock(catalog, lines) -> None:
     counts = needed_stock(lines)
     for item in catalog.get("items") or []:
-        item_id = item.get("id")
-        needed = counts.get(item_id, 0)
+        migrate_item_stock(item)
+        colours = item.get("colours") or []
+        if colours:
+            stock_map = item.get("colourStock") or {}
+            for colour in colours:
+                needed = counts.get((item.get("id"), colour), 0)
+                entry = stock_map.get(colour)
+                if not needed or not isinstance(entry, dict):
+                    continue
+                if "stock" not in entry or entry.get("stock") is None:
+                    continue
+                left = parse_stock(entry.get("stock"))
+                if left is False or left is None:
+                    continue
+                entry["stock"] = max(0, left - needed)
+                if entry["stock"] == 0:
+                    entry["soldOut"] = True
+            item["inStock"] = item_available(item)
+            continue
+        needed = counts.get((item.get("id"), ""), 0)
         if not needed or "stock" not in item or item.get("stock") is None:
             continue
         left = parse_stock(item.get("stock"))
         if left is False or left is None:
             continue
         item["stock"] = max(0, left - needed)
+        if item["stock"] == 0:
+            item["inStock"] = False
 
 
 def clean_text(value, limit):
@@ -863,13 +978,20 @@ def normalize_item(raw, existing_ids: set[str], keep_id: str | None = None):
         "inStock": raw.get("inStock", True) is not False,
         "image": clean_image(raw.get("image")),
     }
-    item["soldOutColours"] = parse_sold_out_colours(raw.get("soldOutColours"), item["colours"])
-    if "stock" in raw:
+    if item["colours"]:
+        colour_stock, colour_error = parse_colour_stock(raw.get("colourStock"), item["colours"], name)
+        if colour_error:
+            return None, colour_error
+        item["colourStock"] = colour_stock
+        item["inStock"] = item_available(item)
+    elif "stock" in raw:
         stock = parse_stock(raw.get("stock"))
         if stock is False:
             return None, f"How many available for {name} must be between 0 and {MAX_STOCK}."
         if stock is not None:
             item["stock"] = stock
+            if stock == 0:
+                item["inStock"] = False
     if custom:
         item["customLabel"] = clean_text(raw.get("customLabel"), 60) or "Custom details"
         item["customPlaceholder"] = clean_text(raw.get("customPlaceholder"), 60)
@@ -1338,7 +1460,42 @@ class Handler(SimpleHTTPRequestHandler):
                 if not item:
                     self.send_json(404, {"error": "That item is not in the shop."})
                     return
-                if "add" in payload:
+                migrate_item_stock(item)
+                colour = clean_text(payload.get("colour"), 30)
+                colours = item.get("colours") or []
+                if colours:
+                    match = next((entry for entry in colours if entry.lower() == colour.lower()), "")
+                    if not match:
+                        self.send_json(400, {"error": "Pick a colour to add stock to."})
+                        return
+                    entry = (item.get("colourStock") or {}).get(match) or {"soldOut": False}
+                    if "add" in payload:
+                        add = parse_stock(payload.get("add"))
+                        if add is False or add is None or add < 1:
+                            self.send_json(400, {"error": "Enter how many to add."})
+                            return
+                        current = parse_stock(entry.get("stock")) if "stock" in entry else 0
+                        if current is False or current is None:
+                            current = 0
+                        stock = current + add
+                        if stock > MAX_STOCK:
+                            self.send_json(400, {"error": f"Stock cannot go above {MAX_STOCK}."})
+                            return
+                        entry["stock"] = stock
+                        entry["soldOut"] = False
+                    elif "set" in payload:
+                        stock = parse_stock(payload.get("set"))
+                        if stock is False or stock is None:
+                            self.send_json(400, {"error": f"Stock must be between 0 and {MAX_STOCK}."})
+                            return
+                        entry["stock"] = stock
+                        entry["soldOut"] = stock == 0
+                    else:
+                        self.send_json(400, {"error": "Set how many are available, or add more."})
+                        return
+                    item.setdefault("colourStock", {})[match] = entry
+                    item["inStock"] = item_available(item)
+                elif "add" in payload:
                     add = parse_stock(payload.get("add"))
                     if add is False or add is None or add < 1:
                         self.send_json(400, {"error": "Enter how many to add."})
@@ -1351,12 +1508,14 @@ class Handler(SimpleHTTPRequestHandler):
                         self.send_json(400, {"error": f"Stock cannot go above {MAX_STOCK}."})
                         return
                     item["stock"] = stock
+                    item["inStock"] = True
                 elif "set" in payload:
                     stock = parse_stock(payload.get("set"))
                     if stock is False or stock is None:
                         self.send_json(400, {"error": f"Stock must be between 0 and {MAX_STOCK}."})
                         return
                     item["stock"] = stock
+                    item["inStock"] = stock > 0
                 else:
                     self.send_json(400, {"error": "Set how many are available, or add more."})
                     return
@@ -1375,7 +1534,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if error:
                     self.send_json(400, {"error": error})
                     return
-                if "stock" not in payload and "stock" in by_id[item_id]:
+                if not item.get("colours") and "stock" not in payload and "stock" in by_id[item_id]:
                     item["stock"] = by_id[item_id]["stock"]
                 catalog["items"] = [item if existing.get("id") == item_id else existing for existing in catalog.get("items") or []]
                 error = sync_item_deal(catalog, item, payload)

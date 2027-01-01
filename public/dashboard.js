@@ -87,8 +87,8 @@ function itemCard(item) {
       <label class="wide">Description <input data-field="description" maxlength="240" value="${escapeAttr(item.description || "")}" /></label>
       <label class="wide">Colours, separated by commas <input data-field="colours" value="${escapeAttr((item.colours || []).join(", "))}" /></label>
     </div>
-    <div class="sold-out-colours" data-sold-out-colours>
-      ${soldOutColourChecks(item.colours || [], item.soldOutColours || [])}
+    <div class="colour-stock" data-colour-stock>
+      ${colourStockRows(item)}
     </div>
     <div class="photo-edit">
       ${
@@ -121,19 +121,6 @@ function itemCard(item) {
         Show this free deal on a banner
       </label>
     </div>
-    <div class="fields stock-fields">
-      <label>How many available
-        <input data-field="stock" type="number" min="0" max="9999" step="1" value="${item.stock ?? ""}" placeholder="Leave blank for no limit" />
-      </label>
-      <label>Add to how many are left
-        <input data-field="stockAdd" type="number" min="1" max="9999" step="1" placeholder="e.g. 10" ${item.id ? "" : "disabled"} />
-      </label>
-      <button type="button" class="secondary add-stock-btn" ${item.id ? "" : "disabled"}>Add stock</button>
-    </div>
-    <label class="check">
-      <input data-field="outOfStock" type="checkbox" ${item.inStock === false ? "checked" : ""} />
-      Out of stock
-    </label>
     <label class="check">
       <input data-field="customDetails" type="checkbox" ${item.customDetails ? "checked" : ""} />
       Custom order card
@@ -159,12 +146,19 @@ function itemCard(item) {
   });
 
   const coloursInput = card.querySelector('[data-field="colours"]');
-  const soldOutBox = card.querySelector("[data-sold-out-colours]");
+  const colourStockBox = card.querySelector("[data-colour-stock]");
   coloursInput.addEventListener("input", () => {
-    const selected = [...soldOutBox.querySelectorAll("[data-sold-out-colour]:checked")].map(
-      (input) => input.dataset.soldOutColour
-    );
-    soldOutBox.innerHTML = soldOutColourChecks(parseColourList(coloursInput.value), selected);
+    const current = readColourStock(card);
+    colourStockBox.innerHTML = colourStockRows({
+      id: card.dataset.id || "",
+      colours: parseColourList(coloursInput.value),
+      colourStock: current,
+      stock: card.querySelector('[data-field="stock"]') ? card.querySelector('[data-field="stock"]').value : item.stock,
+      inStock: card.querySelector('[data-colour-sold-out=""]')
+        ? !card.querySelector('[data-colour-sold-out=""]').checked
+        : item.inStock,
+    });
+    bindColourStockButtons(card);
   });
 
   const photoInput = card.querySelector('[data-field="photo"]');
@@ -187,7 +181,7 @@ function itemCard(item) {
   card.querySelector(".save-btn").addEventListener("click", () => saveItem(card));
   card.querySelector(".delete-btn").addEventListener("click", () => removeItem(card));
   card.querySelector(".close-btn").addEventListener("click", () => closeEditor());
-  card.querySelector(".add-stock-btn").addEventListener("click", () => addStock(card));
+  bindColourStockButtons(card);
   return card;
 }
 
@@ -211,28 +205,75 @@ function parseColourList(value) {
     .filter(Boolean);
 }
 
-function soldOutColourChecks(colours, soldOut) {
-  const sold = new Set((soldOut || []).map((colour) => String(colour).toLowerCase()));
-  if (!colours.length) {
-    return `<p class="muted">Add colours to mark a single colour as sold out.</p>`;
-  }
+function colourStockValue(item, colour) {
+  const entry = colourEntry(item, colour);
+  if (entry && typeof entry === "object") return entry.stock ?? "";
+  if (!colour) return item.stock ?? "";
+  return item.stock ?? "";
+}
+
+function colourSoldOutChecked(item, colour) {
+  if (!colour) return item.inStock === false || colourStockLeft(item, "") === 0;
+  const entry = colourEntry(item, colour);
+  if (entry && typeof entry === "object") return Boolean(entry.soldOut) || colourStockLeft(item, colour) === 0;
+  return colourSoldOut(item, colour);
+}
+
+function colourStockRows(item) {
+  const colours = item.colours || [];
+  const rows = colours.length ? colours : [""];
+  const canAdd = Boolean(item.id);
   return `
-    <p class="sold-out-label">Sold out colours</p>
-    <div class="sold-out-checks">
-      ${colours
-        .map(
-          (colour) => `
-        <label class="check">
-          <input type="checkbox" data-sold-out-colour="${escapeAttr(colour)}" ${
-            sold.has(colour.toLowerCase()) ? "checked" : ""
-          } />
-          ${escapeAttr(colour)}
-        </label>
-      `
-        )
+    <p class="sold-out-label">${colours.length ? "How many left for each colour" : "How many left"}</p>
+    <div class="colour-stock-rows">
+      ${rows
+        .map((colour) => {
+          const stock = colourStockValue(item, colour);
+          const soldOut = colourSoldOutChecked(item, colour);
+          return `
+        <div class="colour-stock-row" data-colour-row="${escapeAttr(colour)}">
+          <strong>${escapeAttr(colour || "This item")}</strong>
+          <label>How many left
+            <input data-colour-stock-value="${escapeAttr(colour)}" type="number" min="0" max="9999" step="1" value="${stock}" placeholder="No limit" />
+          </label>
+          <label>Add
+            <input data-colour-add="${escapeAttr(colour)}" type="number" min="1" max="9999" step="1" placeholder="e.g. 10" ${
+              canAdd ? "" : "disabled"
+            } />
+          </label>
+          <button type="button" class="secondary" data-colour-add-btn="${escapeAttr(colour)}" ${canAdd ? "" : "disabled"}>Add stock</button>
+          <label class="check">
+            <input type="checkbox" data-colour-sold-out="${escapeAttr(colour)}" ${soldOut ? "checked" : ""} />
+            Sold out
+          </label>
+        </div>
+      `;
+        })
         .join("")}
     </div>
+    ${colours.length ? "" : `<p class="muted">Add colours to set how many are left for each colour.</p>`}
   `;
+}
+
+function readColourStock(card) {
+  const colourStock = {};
+  card.querySelectorAll("[data-colour-row]").forEach((row) => {
+    const colour = row.dataset.colourRow || "";
+    if (!colour) return;
+    const stockInput = row.querySelector("[data-colour-stock-value]");
+    const soldInput = row.querySelector("[data-colour-sold-out]");
+    colourStock[colour] = {
+      stock: stockInput ? stockInput.value : "",
+      soldOut: Boolean(soldInput && soldInput.checked),
+    };
+  });
+  return colourStock;
+}
+
+function bindColourStockButtons(card) {
+  card.querySelectorAll("[data-colour-add-btn]").forEach((button) => {
+    button.addEventListener("click", () => addStock(card, button.dataset.colourAddBtn || ""));
+  });
 }
 
 function escapeAttr(value) {
@@ -252,12 +293,10 @@ function readCard(card) {
     showDealBanner: get("showDealBanner").checked,
     description: get("description").value,
     colours: get("colours").value,
-    soldOutColours: [...card.querySelectorAll("[data-sold-out-colour]:checked")].map(
-      (input) => input.dataset.soldOutColour
-    ),
+    colourStock: readColourStock(card),
     image: get("image").value,
-    inStock: !get("outOfStock").checked,
-    stock: get("stock").value,
+    inStock: !(card.querySelector('[data-colour-sold-out=""]') || {}).checked,
+    stock: (card.querySelector('[data-colour-stock-value=""]') || {}).value,
     customDetails: get("customDetails").checked,
     customLabel: get("customLabel").value,
     customPlaceholder: get("customPlaceholder").value,
@@ -292,16 +331,16 @@ function miniCard(item) {
   const photo = item.image
     ? `<img src="${escapeAttr(assetUrl(item.image))}" alt="" />`
     : `<div class="photo-fallback">${escapeAttr((item.name || "?").slice(0, 1))}</div>`;
-  const left = stockLeft(item);
-  const soldOutCount = (item.soldOutColours || []).length;
-  const stock =
-    item.inStock === false || left === 0 || !itemAvailable(item)
-      ? "Out of stock"
-      : soldOutCount
-        ? `${soldOutCount} colour${soldOutCount === 1 ? "" : "s"} sold out`
-        : left === null
-          ? "In stock"
-          : `${left} left`;
+  const colours = item.colours || [];
+  const soldOutCount = colours.filter((colour) => colourSoldOut(item, colour)).length;
+  const left = colours.length ? null : stockLeft(item);
+  const stock = !itemAvailable(item)
+    ? "Out of stock"
+    : soldOutCount
+      ? `${soldOutCount} colour${soldOutCount === 1 ? "" : "s"} sold out`
+      : left === null
+        ? "In stock"
+        : `${left} left`;
   button.innerHTML = `
     ${photo}
     <div>
@@ -680,9 +719,12 @@ async function removeDeal(card) {
   }
 }
 
-async function addStock(card) {
+async function addStock(card, colour = "") {
   const id = card.dataset.id || "";
-  const add = Number(card.querySelector('[data-field="stockAdd"]').value);
+  const addInput = [...card.querySelectorAll("[data-colour-add]")].find(
+    (input) => (input.dataset.colourAdd || "") === colour
+  );
+  const add = Number(addInput && addInput.value);
   showError(dashError, "");
   showOk(dashOk, "");
   if (!id) {
@@ -696,7 +738,7 @@ async function addStock(card) {
   try {
     await api(`/api/admin/items/${id}/stock`, {
       method: "PUT",
-      body: JSON.stringify({ add }),
+      body: JSON.stringify(colour ? { add, colour } : { add }),
     });
     editingId = id;
     await loadDashboard();
@@ -904,7 +946,7 @@ document.getElementById("add-btn").addEventListener("click", () => {
       showDealBanner: false,
       description: "",
       colours: [],
-      soldOutColours: [],
+      colourStock: {},
       customDetails: false,
       inStock: true,
       image: "",

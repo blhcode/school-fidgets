@@ -158,7 +158,7 @@ function parseStock(value) {
   return stock;
 }
 
-function stockLeft(item) {
+function productStockLeft(item) {
   if (!item || item.inStock === false) return 0;
   if (!("stock" in item) || item.stock === null || item.stock === undefined) return null;
   const parsed = parseStock(item.stock);
@@ -166,44 +166,136 @@ function stockLeft(item) {
   return parsed;
 }
 
-function soldOutColours(item) {
-  const colours = (item && item.colours) || [];
-  const wanted = new Set(((item && item.soldOutColours) || []).map((colour) => String(colour).toLowerCase()));
-  return colours.filter((colour) => wanted.has(String(colour).toLowerCase()));
+function colourEntry(item, colour) {
+  const stockMap = item && item.colourStock;
+  if (!stockMap || typeof stockMap !== "object" || !colour) return null;
+  if (stockMap[colour]) return stockMap[colour];
+  const key = Object.keys(stockMap).find((entry) => entry.toLowerCase() === String(colour).toLowerCase());
+  return key ? stockMap[key] : null;
+}
+
+function colourStockLeft(item, colour) {
+  if (!item) return 0;
+  const colours = item.colours || [];
+  if (!colours.length || !colour) return productStockLeft(item);
+  const entry = colourEntry(item, colour);
+  if (entry && typeof entry === "object") {
+    if (entry.soldOut) return 0;
+    if (!("stock" in entry) || entry.stock === null || entry.stock === undefined) return null;
+    const parsed = parseStock(entry.stock);
+    if (parsed === false || parsed === null) return 0;
+    return parsed;
+  }
+  if (item.inStock === false) return 0;
+  const sold = new Set((item.soldOutColours || []).map((value) => String(value).toLowerCase()));
+  if (sold.has(String(colour).toLowerCase())) return 0;
+  return productStockLeft(item);
 }
 
 function colourSoldOut(item, colour) {
-  if (!colour) return false;
-  return soldOutColours(item).some((entry) => entry.toLowerCase() === String(colour).toLowerCase());
+  if (!colour) return !itemAvailable(item);
+  const left = colourStockLeft(item, colour);
+  return !(left === null || left > 0);
 }
 
 function itemAvailable(item) {
-  const left = stockLeft(item);
-  if (!(left === null || left > 0)) return false;
   const colours = (item && item.colours) || [];
-  if (colours.length && colours.every((colour) => colourSoldOut(item, colour))) return false;
-  return true;
+  if (!colours.length) {
+    const left = productStockLeft(item);
+    return left === null || left > 0;
+  }
+  return colours.some((colour) => !colourSoldOut(item, colour));
+}
+
+function migrateItemStock(item) {
+  const colours = (item && item.colours) || [];
+  if (!colours.length) {
+    delete item.colourStock;
+    delete item.soldOutColours;
+    return item;
+  }
+  const existing = item.colourStock && typeof item.colourStock === "object" ? item.colourStock : {};
+  const sold = new Set((item.soldOutColours || []).map((colour) => String(colour).toLowerCase()));
+  const productOut = item.inStock === false;
+  let productStock = "stock" in item ? parseStock(item.stock) : null;
+  if (productStock === false) productStock = 0;
+  const colourStock = {};
+  for (const colour of colours) {
+    let raw = existing[colour];
+    if (raw == null) {
+      const match = Object.keys(existing).find((key) => key.toLowerCase() === colour.toLowerCase());
+      raw = match ? existing[match] : null;
+    }
+    let stock = null;
+    let soldOut = false;
+    if (raw && typeof raw === "object") {
+      stock = "stock" in raw ? parseStock(raw.stock) : null;
+      if (stock === false) stock = 0;
+      soldOut = Boolean(raw.soldOut) || stock === 0;
+    } else if (raw != null) {
+      stock = parseStock(raw);
+      if (stock === false) stock = 0;
+      soldOut = stock === 0;
+    } else {
+      stock = productStock;
+      soldOut = productOut || sold.has(colour.toLowerCase()) || stock === 0;
+    }
+    const entry = { soldOut: Boolean(soldOut) };
+    if (stock !== null) entry.stock = stock;
+    colourStock[colour] = entry;
+  }
+  item.colourStock = colourStock;
+  delete item.stock;
+  delete item.soldOutColours;
+  item.inStock = itemAvailable(item);
+  return item;
+}
+
+function parseColourStock(raw, colours, name) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const colourStock = {};
+  for (const colour of colours) {
+    let entryRaw = source[colour];
+    if (entryRaw == null) {
+      const match = Object.keys(source).find((key) => key.toLowerCase() === colour.toLowerCase());
+      entryRaw = match ? source[match] : {};
+    }
+    if (!entryRaw || typeof entryRaw !== "object") entryRaw = { stock: entryRaw };
+    const stock = "stock" in entryRaw ? parseStock(entryRaw.stock) : null;
+    if (stock === false) {
+      return [null, `How many available for ${name} in ${colour} must be between 0 and ${MAX_STOCK}.`];
+    }
+    const soldOut = Boolean(entryRaw.soldOut) || stock === 0;
+    const entry = { soldOut };
+    if (stock !== null) entry.stock = stock;
+    colourStock[colour] = entry;
+  }
+  return [colourStock, null];
 }
 
 function neededStock(lines) {
   const counts = {};
   for (const line of lines) {
-    const itemId = String(line.itemId || "");
-    counts[itemId] = (counts[itemId] || 0) + Number(line.quantity || 0);
+    const key = `${String(line.itemId || "")}::${String(line.colour || "")}`;
+    counts[key] = (counts[key] || 0) + Number(line.quantity || 0);
   }
   return counts;
 }
 
 function stockError(lines, byId) {
-  for (const [itemId, needed] of Object.entries(neededStock(lines))) {
+  for (const [key, needed] of Object.entries(neededStock(lines))) {
+    const splitAt = key.indexOf("::");
+    const itemId = splitAt === -1 ? key : key.slice(0, splitAt);
+    const colour = splitAt === -1 ? "" : key.slice(splitAt + 2);
     const item = byId[itemId];
     if (!item) return "One of the items is no longer in the shop.";
-    const left = stockLeft(item);
+    const left = colourStockLeft(item, colour);
     if (left === null) continue;
     if (needed > left) {
-      if (left <= 0) return `${item.name} is out of stock.`;
+      const label = colour ? `${item.name} in ${colour}` : item.name;
+      if (left <= 0) return colour ? `${label} is sold out.` : `${item.name} is out of stock.`;
       const noun = left === 1 ? "one" : String(left);
-      return `Only ${noun} ${item.name} left.`;
+      return `Only ${noun} ${label} left.`;
     }
   }
   return null;
@@ -212,11 +304,29 @@ function stockError(lines, byId) {
 function deductStock(catalog, lines) {
   const counts = neededStock(lines);
   for (const item of catalog.items || []) {
-    const needed = counts[item.id] || 0;
+    migrateItemStock(item);
+    const colours = item.colours || [];
+    if (colours.length) {
+      const stockMap = item.colourStock || {};
+      for (const colour of colours) {
+        const needed = counts[`${item.id}::${colour}`] || 0;
+        const entry = stockMap[colour];
+        if (!needed || !entry || typeof entry !== "object") continue;
+        if (!("stock" in entry) || entry.stock === null || entry.stock === undefined) continue;
+        const left = parseStock(entry.stock);
+        if (left === false || left === null) continue;
+        entry.stock = Math.max(0, left - needed);
+        if (entry.stock === 0) entry.soldOut = true;
+      }
+      item.inStock = itemAvailable(item);
+      continue;
+    }
+    const needed = counts[`${item.id}::`] || 0;
     if (!needed || !("stock" in item) || item.stock === null || item.stock === undefined) continue;
     const left = parseStock(item.stock);
     if (left === false || left === null) continue;
     item.stock = Math.max(0, left - needed);
+    if (item.stock === 0) item.inStock = false;
   }
 }
 
@@ -548,11 +658,18 @@ function normalizeItem(raw, existingIds, keepId = null) {
     inStock: raw.inStock !== false,
     image: cleanImage(raw.image),
   };
-  item.soldOutColours = parseSoldOutColours(raw.soldOutColours, item.colours);
-  if ("stock" in raw) {
+  if (item.colours.length) {
+    const [colourStock, colourError] = parseColourStock(raw.colourStock, item.colours, name);
+    if (colourError) return [null, colourError];
+    item.colourStock = colourStock;
+    item.inStock = itemAvailable(item);
+  } else if ("stock" in raw) {
     const stock = parseStock(raw.stock);
     if (stock === false) return [null, `How many available for ${name} must be between 0 and ${MAX_STOCK}.`];
-    if (stock !== null) item.stock = stock;
+    if (stock !== null) {
+      item.stock = stock;
+      if (stock === 0) item.inStock = false;
+    }
   }
   if (custom) {
     item.customLabel = cleanText(raw.customLabel, 60) || "Custom details";
@@ -794,6 +911,7 @@ export class Shop extends DurableObject {
     }
     if (!String(catalog.pickup || "").trim()) catalog.pickup = DEFAULT_PICKUP;
     const items = catalog.items || [];
+    for (const item of items) migrateItemStock(item);
     const byId = Object.fromEntries(items.filter((item) => item.id).map((item) => [item.id, item]));
     return [catalog, byId];
   }
@@ -1168,7 +1286,36 @@ export class Shop extends DurableObject {
       const [catalog, byId] = this.loadCatalog();
       const item = byId[itemId];
       if (!item) return json({ error: "That item is not in the shop." }, 404);
-      if ("add" in (payload || {})) {
+      migrateItemStock(item);
+      const colour = cleanText(payload && payload.colour, 30);
+      const colours = item.colours || [];
+      if (colours.length) {
+        const match = colours.find((entry) => entry.toLowerCase() === colour.toLowerCase()) || "";
+        if (!match) return json({ error: "Pick a colour to add stock to." }, 400);
+        const entry = (item.colourStock && item.colourStock[match]) || { soldOut: false };
+        if ("add" in (payload || {})) {
+          const add = parseStock(payload.add);
+          if (add === false || add === null || add < 1) return json({ error: "Enter how many to add." }, 400);
+          let current = "stock" in entry ? parseStock(entry.stock) : 0;
+          if (current === false || current === null) current = 0;
+          const stock = current + add;
+          if (stock > MAX_STOCK) return json({ error: `Stock cannot go above ${MAX_STOCK}.` }, 400);
+          entry.stock = stock;
+          entry.soldOut = false;
+        } else if ("set" in (payload || {})) {
+          const stock = parseStock(payload.set);
+          if (stock === false || stock === null) {
+            return json({ error: `Stock must be between 0 and ${MAX_STOCK}.` }, 400);
+          }
+          entry.stock = stock;
+          entry.soldOut = stock === 0;
+        } else {
+          return json({ error: "Set how many are available, or add more." }, 400);
+        }
+        item.colourStock = item.colourStock || {};
+        item.colourStock[match] = entry;
+        item.inStock = itemAvailable(item);
+      } else if ("add" in (payload || {})) {
         const add = parseStock(payload.add);
         if (add === false || add === null || add < 1) return json({ error: "Enter how many to add." }, 400);
         let current = "stock" in item ? parseStock(item.stock) : 0;
@@ -1176,12 +1323,14 @@ export class Shop extends DurableObject {
         const stock = current + add;
         if (stock > MAX_STOCK) return json({ error: `Stock cannot go above ${MAX_STOCK}.` }, 400);
         item.stock = stock;
+        item.inStock = true;
       } else if ("set" in (payload || {})) {
         const stock = parseStock(payload.set);
         if (stock === false || stock === null) {
           return json({ error: `Stock must be between 0 and ${MAX_STOCK}.` }, 400);
         }
         item.stock = stock;
+        item.inStock = stock > 0;
       } else {
         return json({ error: "Set how many are available, or add more." }, 400);
       }
@@ -1199,7 +1348,9 @@ export class Shop extends DurableObject {
       if (!byId[itemId]) return json({ error: "That item is not in the shop." }, 404);
       const [item, itemError] = normalizeItem(payload || {}, new Set(Object.keys(byId)), itemId);
       if (itemError) return json({ error: itemError }, 400);
-      if (!("stock" in (payload || {})) && "stock" in byId[itemId]) item.stock = byId[itemId].stock;
+      if (!(item.colours || []).length && !("stock" in (payload || {})) && "stock" in byId[itemId]) {
+        item.stock = byId[itemId].stock;
+      }
       catalog.items = (catalog.items || []).map((existing) => (existing.id === itemId ? item : existing));
       const dealError = syncItemDeal(catalog, item, payload || {});
       if (dealError) return json({ error: dealError }, 400);

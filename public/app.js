@@ -137,7 +137,9 @@ function fillPickExtra(key, current) {
         ${colours
           .map((colour) => {
             const soldOut = colourSoldOut(item, colour);
-            return `<option value="${colour}" ${colour === current.colour ? "selected" : ""} ${soldOut ? "disabled" : ""}>${colour}${soldOut ? " · sold out" : ""}</option>`;
+            const left = colourStockLeft(item, colour);
+            const extra = soldOut ? " · sold out" : left === null ? "" : ` · ${left} left`;
+            return `<option value="${colour}" ${colour === current.colour ? "selected" : ""} ${soldOut ? "disabled" : ""}>${colour}${extra}</option>`;
           })
           .join("")}
       </select>`;
@@ -169,21 +171,14 @@ function updateTotal() {
     : "";
 }
 
-function itemOrdered(itemId) {
-  return currentLines()
-    .filter((line) => line.itemId === itemId)
-    .reduce((sum, line) => sum + line.quantity, 0);
-}
-
 function changeQty(itemId, colour, delta) {
   const key = keyFor(itemId, colour);
   const item = (state.catalog.items || []).find((entry) => entry.id === itemId);
   if (delta > 0 && colourSoldOut(item, colour)) return;
-  const left = stockLeft(item);
+  const left = colourStockLeft(item, colour);
   let next = Math.max(0, Math.min(20, (state.qty[key] || 0) + delta));
   if (delta > 0 && left !== null) {
-    const others = itemOrdered(itemId) - (state.qty[key] || 0);
-    next = Math.min(next, Math.max(0, left - others));
+    next = Math.min(next, Math.max(0, left));
   }
   state.qty[key] = next;
   const label = document.querySelector(`[data-qty="${key}"]`);
@@ -196,7 +191,6 @@ function renderItems() {
   for (const item of state.catalog.items) {
     const card = document.createElement("article");
     const outOfStock = !itemAvailable(item);
-    const left = stockLeft(item);
     card.className = `item${outOfStock ? " is-out" : ""}`;
 
     const colours = item.colours && item.colours.length ? item.colours : [""];
@@ -206,6 +200,7 @@ function renderItems() {
           .map((colour) => {
             const key = keyFor(item.id, colour);
             const soldOut = colourSoldOut(item, colour);
+            const left = colourStockLeft(item, colour);
             const swatch = colour
               ? `<span class="swatch"><span class="dot" style="background:${
                   COLOUR_HEX[colour] || "#ccc"
@@ -222,6 +217,7 @@ function renderItems() {
             return `
           <div class="colour-row">
             ${swatch}
+            ${left === null ? "" : `<p class="stock-left">${left} left</p>`}
             <div class="stepper">
               <button type="button" data-minus="${key}" aria-label="Fewer ${item.name} ${colour}">−</button>
               <span data-qty="${key}">0</span>
@@ -263,7 +259,6 @@ function renderItems() {
             ${priceHtml(item)}
           </div>
           ${badgeHtml(badges)}
-          ${left === null || outOfStock ? "" : `<p class="stock-left">${left} left</p>`}
           <div class="item-copy"><p>${item.description || ""}</p></div>
           <div class="colour-rows">${colourRows}</div>
           ${custom}
@@ -316,16 +311,22 @@ function validateCart() {
   }
   const needed = {};
   for (const line of lines) {
-    needed[line.itemId] = (needed[line.itemId] || 0) + line.quantity;
+    const key = `${line.itemId}::${line.colour || ""}`;
+    needed[key] = (needed[key] || 0) + line.quantity;
   }
   for (const pick of currentFreePicks()) {
-    needed[pick.itemId] = (needed[pick.itemId] || 0) + 1;
+    const key = `${pick.itemId}::${pick.colour || ""}`;
+    needed[key] = (needed[key] || 0) + 1;
   }
-  for (const [itemId, quantity] of Object.entries(needed)) {
+  for (const [key, quantity] of Object.entries(needed)) {
+    const splitAt = key.indexOf("::");
+    const itemId = key.slice(0, splitAt);
+    const colour = key.slice(splitAt + 2);
     const item = (state.catalog.items || []).find((entry) => entry.id === itemId);
-    const left = stockLeft(item);
+    const left = colourStockLeft(item, colour);
     if (left !== null && quantity > left) {
-      setError(left <= 0 ? `${item.name} is out of stock.` : `Only ${left} ${item.name} left.`);
+      const label = colour ? `${item.name} in ${colour}` : item.name;
+      setError(left <= 0 ? `${label} is sold out.` : `Only ${left} ${label} left.`);
       return null;
     }
   }

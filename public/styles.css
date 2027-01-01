@@ -431,7 +431,7 @@ h1 {
   margin: 0;
 }
 
-.sold-out-colours {
+.colour-stock {
   margin: 4px 0 12px;
 }
 
@@ -440,10 +440,38 @@ h1 {
   font-weight: 800;
 }
 
-.sold-out-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+.colour-stock-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.colour-stock-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.7fr) minmax(110px, 1fr) minmax(80px, 0.7fr) auto auto;
+  gap: 10px;
+  align-items: end;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f7f1e6;
+}
+
+.colour-stock-row strong {
+  align-self: center;
+}
+
+.colour-row .stock-left {
+  margin-left: auto;
+}
+
+@media (max-width: 720px) {
+  .colour-stock-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .colour-stock-row strong,
+  .colour-stock-row .check {
+    grid-column: 1 / -1;
+  }
 }
 
 .site-footer {

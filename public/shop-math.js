@@ -99,22 +99,57 @@ function dealChoiceMode(deal) {
   return mode === "any" || mode === "list";
 }
 
-function stockLeft(item) {
-  if (!item || item.inStock === false) return 0;
-  if (item.stock === undefined || item.stock === null || item.stock === "") return null;
-  const left = Number(item.stock);
+function parseStockValue(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const left = Number(value);
   if (!Number.isFinite(left)) return 0;
   return Math.max(0, Math.floor(left));
 }
 
-function soldOutColours(item) {
-  return Array.isArray(item && item.soldOutColours) ? item.soldOutColours : [];
+function productStockLeft(item) {
+  if (!item || item.inStock === false) return 0;
+  return parseStockValue(item.stock);
+}
+
+function colourEntry(item, colour) {
+  const stockMap = item && item.colourStock;
+  if (!stockMap || !colour) return null;
+  if (stockMap[colour]) return stockMap[colour];
+  const key = Object.keys(stockMap).find((entry) => entry.toLowerCase() === String(colour).toLowerCase());
+  return key ? stockMap[key] : null;
+}
+
+function colourStockLeft(item, colour) {
+  if (!item) return 0;
+  const colours = item.colours || [];
+  if (!colours.length || !colour) return productStockLeft(item);
+  if (item.colourStock) {
+    const entry = colourEntry(item, colour) || {};
+    if (entry.soldOut) return 0;
+    return parseStockValue(entry.stock);
+  }
+  if (item.inStock === false) return 0;
+  const sold = Array.isArray(item.soldOutColours) ? item.soldOutColours : [];
+  if (sold.some((entry) => String(entry).toLowerCase() === String(colour).toLowerCase())) return 0;
+  return productStockLeft(item);
+}
+
+function stockLeft(item) {
+  const colours = (item && item.colours) || [];
+  if (!colours.length) return productStockLeft(item);
+  let total = 0;
+  for (const colour of colours) {
+    const left = colourStockLeft(item, colour);
+    if (left === null) return null;
+    total += left;
+  }
+  return total;
 }
 
 function colourSoldOut(item, colour) {
-  if (!colour) return false;
-  const key = String(colour).toLowerCase();
-  return soldOutColours(item).some((entry) => String(entry).toLowerCase() === key);
+  if (!colour) return !itemAvailable(item);
+  const left = colourStockLeft(item, colour);
+  return !(left === null || left > 0);
 }
 
 function availableColours(item) {
@@ -122,11 +157,12 @@ function availableColours(item) {
 }
 
 function itemAvailable(item) {
-  const left = stockLeft(item);
-  if (!(left === null || left > 0)) return false;
   const colours = (item && item.colours) || [];
-  if (colours.length && !availableColours(item).length) return false;
-  return true;
+  if (!colours.length) {
+    const left = productStockLeft(item);
+    return left === null || left > 0;
+  }
+  return availableColours(item).length > 0;
 }
 
 function allowedFreeItems(deal, catalog) {
