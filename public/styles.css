@@ -167,6 +167,37 @@ button,
   font-size: 18px;
 }
 
+.nav-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent-dark);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: none;
+  padding: 10px 16px;
+}
+
+.nav-outline.buy-now-lg {
+  padding: 12px 22px;
+  font-size: 18px;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.hero-actions .buy-now,
+.hero-actions .nav-outline {
+  min-height: 52px;
+}
+
 .buy-now-sm {
   width: fit-content;
   padding: 10px 16px;
@@ -421,7 +452,28 @@ h2 {
 }
 
 .store-about {
-  padding: 28px 0 48px;
+  padding: 28px 0 18px;
+}
+
+.suggest-cta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 24px;
+  margin: 0 0 48px;
+}
+
+.suggest-cta h2 {
+  margin-bottom: 6px;
+}
+
+.suggest-cta p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.5;
+  max-width: 38rem;
 }
 
 .store-about-copy {
@@ -488,7 +540,30 @@ textarea {
 
 .top-links {
   display: flex;
-  gap: 16px;
+  align-items: center;
+  gap: 10px;
+}
+
+.top-links a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-weight: 800;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.top-links .text-link {
+  border: 2px solid var(--accent);
+  background: #fff;
+  color: var(--accent-dark);
+}
+
+.top-links .buy-now {
+  padding: 10px 16px;
 }
 
 .login-form,
@@ -857,7 +932,8 @@ button.suggest-card:disabled {
   .fields,
   .top-row,
   .summary,
-  .footer-row {
+  .footer-row,
+  .suggest-cta {
     grid-template-columns: 1fr;
     display: grid;
   }
@@ -883,8 +959,29 @@ button.suggest-card:disabled {
 
   .summary button,
   .success button,
-  .buy-now {
+  .buy-now,
+  .nav-outline,
+  .hero-actions,
+  .top-links,
+  .suggest-cta .buy-now {
     width: 100%;
+  }
+
+  .top-links {
+    flex-wrap: wrap;
+  }
+
+  .header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .top-links .buy-now,
+  .top-links .text-link,
+  .top-links a {
+    flex: 1;
+    width: auto;
   }
 
   #details-step .summary {

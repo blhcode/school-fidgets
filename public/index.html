@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=3" />
   </head>
   <body class="shop-home">
     <header class="site-header">
@@ -29,7 +29,10 @@
           <p class="eyebrow">School stall</p>
           <h1 id="hero-title">Fidgets made for school bags and lunch breaks.</h1>
           <p class="hero-about" id="tagline">3D printed fidgets, tags, and keychains for school.</p>
-          <a class="buy-now buy-now-lg" href="order.html">Buy now</a>
+          <div class="hero-actions">
+            <a class="buy-now buy-now-lg" href="order.html">Buy now</a>
+            <a class="nav-outline buy-now-lg" href="suggestions.html">Suggest a print</a>
+          </div>
         </div>
         <img class="hero-photo" id="hero-image" src="images/hero.jpg" alt="Placeholder photo of the fidgets for sale" />
       </div>
@@ -41,6 +44,14 @@
       <section class="store-about">
         <h2>About the store</h2>
         <div id="about" class="store-about-copy"></div>
+      </section>
+
+      <section class="suggest-cta card">
+        <div>
+          <h2>Want something we don't have?</h2>
+          <p>Have a suggestion, or want a print that isn't in the shop yet? Tell us what to make.</p>
+        </div>
+        <a class="buy-now" href="suggestions.html">Suggest a print</a>
       </section>
     </main>
 
