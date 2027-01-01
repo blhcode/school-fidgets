@@ -1,5 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
+import nspell from "nspell";
 import seedCatalog from "./seed.json";
+import aff from "./dict/en_US.aff";
+import dic from "./dict/en_US.dic";
+
+const SPELL = nspell(aff, dic);
 
 const MAX_STOCK = 9999;
 const MAX_PHOTO_BYTES = 5_000_000;
@@ -579,17 +584,99 @@ function closestWord(word, choices, limit = 2) {
   return best;
 }
 
+function addSpellWords(words) {
+  for (const word of words) SPELL.add(word);
+}
+
 function correctQuery(query, catalog) {
   const vocab = catalogWords(catalog);
+  addSpellWords(vocab);
   const corrected = [];
   for (const token of String(query || "").toLowerCase().match(WORD_RE) || []) {
-    if (vocab.has(token)) {
+    if (vocab.has(token) || SPELL.correct(token)) {
       corrected.push(token);
       continue;
     }
-    corrected.push(closestWord(token, vocab) || token);
+    const catalogHit = closestWord(token, vocab);
+    if (catalogHit) {
+      corrected.push(catalogHit);
+      continue;
+    }
+    const pick = (SPELL.suggest(token) || []).find((suggestion) => !suggestion.includes(" "));
+    corrected.push((pick || token).toLowerCase());
   }
   return corrected.join(" ");
+}
+
+function suggestionVocab(catalog, entries) {
+  const words = catalogWords(catalog);
+  for (const entry of entries || []) {
+    for (const part of String(entry.corrected || "").match(WORD_RE) || []) {
+      if (part.length > 2) words.add(part.toLowerCase());
+    }
+  }
+  return words;
+}
+
+function suggestionLimit(word) {
+  return word.length <= 5 ? 1 : 2;
+}
+
+function closeEnough(word, pick) {
+  if (!pick || pick.includes(" ")) return false;
+  return editDistance(word, pick.toLowerCase()) <= suggestionLimit(word);
+}
+
+function correctSuggestion(text, catalog, entries) {
+  const vocab = suggestionVocab(catalog, entries);
+  addSpellWords(vocab);
+  const corrected = [];
+  for (const token of String(text || "").toLowerCase().match(WORD_RE) || []) {
+    if (vocab.has(token) || SPELL.correct(token)) {
+      corrected.push(token);
+      continue;
+    }
+    const catalogHit = closestWord(token, vocab, suggestionLimit(token));
+    if (catalogHit) {
+      corrected.push(catalogHit);
+      continue;
+    }
+    const pick = (SPELL.suggest(token) || []).find((suggestion) => closeEnough(token, suggestion));
+    corrected.push((pick || token).toLowerCase());
+  }
+  return corrected.join(" ");
+}
+
+function similarSuggestion(left, right) {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (left.replace(/s$/, "") === right.replace(/s$/, "") && Math.min(left.length, right.length) > 3) return true;
+  const limit = Math.max(left.length, right.length) <= 6 ? 1 : 2;
+  if (Math.abs(left.length - right.length) > limit) return false;
+  return editDistance(left, right) <= limit;
+}
+
+function groupSuggestions(entries) {
+  const groups = [];
+  for (const entry of entries || []) {
+    const key = String(entry.corrected || entry.text || "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+      .join(" ");
+    if (!key) continue;
+    let match = groups.find((group) => similarSuggestion(group.key, key));
+    if (!match) {
+      match = { key, label: key, count: 0, examples: [] };
+      groups.push(match);
+    }
+    match.count += 1;
+    const original = cleanText(entry.text, 80);
+    if (original && !match.examples.includes(original)) match.examples.push(original);
+    if (key !== match.key && key.length < match.key.length) match.label = key;
+  }
+  groups.sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
+  return groups;
 }
 
 function safeEqual(left, right) {
@@ -813,6 +900,10 @@ export class Shop extends DurableObject {
       return json(catalog);
     }
 
+    if (request.method === "GET" && path === "/api/suggestions") {
+      return json({ groups: groupSuggestions(this.readJson("suggestions", [])) });
+    }
+
     if (request.method === "GET" && path === "/api/orders") {
       const denied = this.requireAdmin(request);
       if (denied) return denied;
@@ -830,6 +921,24 @@ export class Shop extends DurableObject {
       const query = url.searchParams.get("q") || "";
       const [catalog] = this.loadCatalog();
       return json({ query, corrected: correctQuery(query, catalog) });
+    }
+
+    if (request.method === "POST" && path === "/api/suggestions") {
+      const [payload, error] = await this.readBody(request, 2000);
+      if (error) return json({ error }, 400);
+      const text = cleanText((payload || {}).text, 80);
+      if (text.length < 2) return json({ error: "Type what you want the shop to offer." }, 400);
+      const [catalog] = this.loadCatalog();
+      const entries = this.readJson("suggestions", []);
+      const corrected = correctSuggestion(text, catalog, entries) || text.toLowerCase();
+      entries.push({
+        id: new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 20),
+        createdAt: new Date().toISOString(),
+        text,
+        corrected,
+      });
+      this.writeJson("suggestions", entries);
+      return json({ ok: true, corrected, groups: groupSuggestions(entries) }, 201);
     }
 
     if (request.method === "POST" && path === "/api/orders") {
@@ -1025,6 +1134,13 @@ export class Shop extends DurableObject {
       if (dealError) return json({ error: dealError }, 400);
       this.saveCatalog(catalog);
       return json({ ok: true, item, catalog });
+    }
+
+    if (request.method === "DELETE" && path === "/api/admin/suggestions") {
+      const denied = this.requireAdmin(request);
+      if (denied) return denied;
+      this.writeJson("suggestions", []);
+      return json({ ok: true, groups: [] });
     }
 
     if (request.method === "DELETE" && path === "/api/admin/logo") {

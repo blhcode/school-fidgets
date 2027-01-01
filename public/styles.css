@@ -814,6 +814,35 @@ textarea {
   opacity: 0.72;
 }
 
+.suggest-list {
+  display: grid;
+  gap: 10px;
+}
+
+.suggest-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 16px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+
+.suggest-card p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+button.suggest-card {
+  cursor: pointer;
+}
+
 @media (max-width: 860px) {
   .hero-grid,
   .product-grid,

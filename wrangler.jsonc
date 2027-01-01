@@ -2,6 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "school-fidgets-api",
   "main": "worker/index.js",
+  "rules": [{ "type": "Text", "globs": ["**/*.aff", "**/*.dic"], "fallthrough": true }],
   "compatibility_date": "2027-01-01",
   "compatibility_flags": ["nodejs_compat"],
   "upload_source_maps": true,

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / "public"
 ITEMS_PATH = ROOT / "data" / "items.json"
 ORDERS_PATH = ROOT / "data" / "orders.json"
+SUGGESTIONS_PATH = ROOT / "data" / "suggestions.json"
 ADMIN_PATH = ROOT / "data" / "admin.json"
 SESSIONS_PATH = ROOT / "data" / "sessions.json"
 IMAGES_DIR = PUBLIC / "images"
@@ -339,6 +340,82 @@ def correct_query(query: str, catalog) -> str:
         pick = next((suggestion.lower() for suggestion in suggestions if " " not in suggestion), "")
         corrected.append(pick or token)
     return " ".join(corrected)
+
+
+def suggestion_vocab(catalog, entries) -> set[str]:
+    words = catalog_words(catalog)
+    for entry in entries:
+        words.update(part.lower() for part in WORD_RE.findall(str(entry.get("corrected") or "")))
+    return {word for word in words if len(word) > 2}
+
+
+def suggestion_limit(word: str) -> int:
+    return 1 if len(word) <= 5 else 2
+
+
+def close_enough(word: str, pick: str) -> bool:
+    if not pick or " " in pick:
+        return False
+    return edit_distance(word, pick.lower()) <= suggestion_limit(word)
+
+
+def correct_suggestion(text: str, catalog, entries=None) -> str:
+    vocab = suggestion_vocab(catalog, entries or [])
+    for word in vocab:
+        HUNSPELL.add(word)
+    corrected = []
+    for token in WORD_RE.findall(str(text or "").lower()):
+        if token in vocab or HUNSPELL.spell(token):
+            corrected.append(token)
+            continue
+        catalog_hit = closest_word(token, vocab, suggestion_limit(token))
+        if catalog_hit:
+            corrected.append(catalog_hit)
+            continue
+        suggestions = HUNSPELL.suggest(token)
+        pick = next(
+            (
+                suggestion.lower()
+                for suggestion in suggestions
+                if close_enough(token, suggestion)
+            ),
+            "",
+        )
+        corrected.append(pick or token)
+    return " ".join(corrected)
+
+
+def similar_suggestion(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    if not left or not right:
+        return False
+    if left.rstrip("s") == right.rstrip("s") and min(len(left), len(right)) > 3:
+        return True
+    limit = 1 if max(len(left), len(right)) <= 6 else 2
+    if abs(len(left) - len(right)) > limit:
+        return False
+    return edit_distance(left, right) <= limit
+
+
+def group_suggestions(entries) -> list[dict]:
+    groups: list[dict] = []
+    for entry in entries:
+        key = " ".join(str(entry.get("corrected") or entry.get("text") or "").lower().split())
+        if not key:
+            continue
+        match = next((group for group in groups if similar_suggestion(group["key"], key)), None)
+        if match is None:
+            match = {"key": key, "label": key, "count": 0, "examples": []}
+            groups.append(match)
+        match["count"] += 1
+        original = clean_text(entry.get("text"), 80)
+        if original and original not in match["examples"]:
+            match["examples"].append(original)
+        if key != match["key"] and len(key) < len(match["key"]):
+            match["label"] = key
+    groups.sort(key=lambda group: (-group["count"], group["label"]))
+    return groups
 
 
 def money_cents(value) -> int:
@@ -903,6 +980,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/admin/session":
             self.send_json(200, {"ok": self.is_admin()})
             return
+        if path == "/api/suggestions":
+            catalog, _ = load_catalog()
+            entries = read_json(SUGGESTIONS_PATH, [])
+            self.send_json(200, {"groups": group_suggestions(entries)})
+            return
         if path == "/api/admin/spell":
             if not self.require_admin():
                 return
@@ -911,16 +993,42 @@ class Handler(SimpleHTTPRequestHandler):
             corrected = correct_query(query, catalog)
             self.send_json(200, {"query": query, "corrected": corrected})
             return
-        if path in ("/orders", "/dashboard", "/order"):
+        if path in ("/orders", "/dashboard", "/order", "/suggestions"):
             self.path = {
                 "/dashboard": "/dashboard.html",
                 "/orders": "/orders.html",
                 "/order": "/order.html",
+                "/suggestions": "/suggestions.html",
             }[path]
         super().do_GET()
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/suggestions":
+            payload, error = self.read_body(2000)
+            if error:
+                self.send_json(400, {"error": error})
+                return
+            text = clean_text((payload or {}).get("text"), 80)
+            if len(text) < 2:
+                self.send_json(400, {"error": "Type what you want the shop to offer."})
+                return
+            with CATALOG_LOCK:
+                catalog, _ = load_catalog()
+                entries = read_json(SUGGESTIONS_PATH, [])
+                corrected = correct_suggestion(text, catalog, entries) or text.lower()
+                entries.append(
+                    {
+                        "id": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f"),
+                        "createdAt": datetime.now(timezone.utc).isoformat(),
+                        "text": text,
+                        "corrected": corrected,
+                    }
+                )
+                write_json(SUGGESTIONS_PATH, entries)
+                groups = group_suggestions(entries)
+            self.send_json(201, {"ok": True, "corrected": corrected, "groups": groups})
+            return
         if path == "/api/orders":
             payload, error = self.read_body(20000)
             if error:
@@ -1203,6 +1311,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if not self.require_admin():
             return
+        if path == "/api/admin/suggestions":
+            write_json(SUGGESTIONS_PATH, [])
+            self.send_json(200, {"ok": True, "groups": []})
+            return
         if path == "/api/admin/logo":
             catalog, _ = load_catalog()
             previous = str(catalog.get("logoImage") or "")
@@ -1245,6 +1357,8 @@ def main():
     load_sessions()
     if not ORDERS_PATH.exists():
         write_json(ORDERS_PATH, [])
+    if not SUGGESTIONS_PATH.exists():
+        write_json(SUGGESTIONS_PATH, [])
     if not ADMIN_PATH.exists():
         write_json(ADMIN_PATH, {"password": "changeme"})
         print("Created data/admin.json. Set a password there before using the dashboard.")

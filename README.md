@@ -8,6 +8,8 @@ Live shop: https://blhcode.github.io/school-fidgets/
 
 Open the shop, tap **Buy now**, choose items and colours, then add a name and class. Pay with cash when the order is collected.
 
+Use **Suggestions** to ask for something the shop does not sell yet. Spelling is corrected so the same idea can be counted together.
+
 ## Dashboard
 
-The dashboard is for managing items, deals, photos, stock, and incoming orders. It asks for the shop password.
+The dashboard is for managing items, deals, photos, stock, incoming orders, and grouped suggestions. It asks for the shop password.

@@ -434,6 +434,36 @@ async function loadDashboard() {
   renderDeals();
   const orders = await api("/api/orders");
   renderOrders(orders.orders || []);
+  const suggestions = await api("/api/suggestions");
+  renderSuggestions(suggestions.groups || []);
+}
+
+function renderSuggestions(groups) {
+  const list = document.getElementById("suggest-list");
+  list.replaceChildren();
+  if (!groups.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No suggestions yet.";
+    list.append(empty);
+    return;
+  }
+  for (const group of groups) {
+    const card = document.createElement("article");
+    card.className = "suggest-card";
+    const label = document.createElement("span");
+    label.textContent = group.label;
+    const count = document.createElement("strong");
+    count.textContent = group.count === 1 ? "1 person" : `${group.count} people`;
+    card.append(label, count);
+    if ((group.examples || []).length) {
+      const examples = document.createElement("p");
+      examples.className = "muted";
+      examples.textContent = `Typed as: ${group.examples.join(", ")}`;
+      card.append(examples);
+    }
+    list.append(card);
+  }
 }
 
 function shopDeals() {
