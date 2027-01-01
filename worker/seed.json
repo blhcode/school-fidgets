@@ -1,0 +1,75 @@
+{
+  "shopName": "School Fidgets",
+  "tagline": "3D printed fidgets, tags, and keychains for school.",
+  "about": "School Fidgets is a little shop of 3D printed fidgets, toys, and accessories. There are clicky pocket fidgets, twisty eggs, bendy animals, bag tags, and name keychains, all small enough to keep with you through the day.\n\nEvery piece is printed and finished by hand, so colours and small details can vary a little from one item to the next. Pick the colours you like, add a name to a tag or keychain if you want, and take home something fun that is made to last in a school bag or on a set of keys.",
+  "heroImage": "/images/hero.jpg",
+  "logoImage": "",
+  "logoColor": "#0f7a62",
+  "pickup": "Collect your order at school. Bring the amount shown, and say your name and class when you pick it up.",
+  "deals": [],
+  "items": [
+    {
+      "id": "clicker",
+      "name": "Clicker fidget",
+      "description": "A pocket clicker. Quiet enough for a bag, fun enough for lunch.",
+      "price": 3.0,
+      "discountPercent": 0,
+      "dealBadge": "",
+      "showDealBanner": false,
+      "colours": ["Red", "Blue", "Black", "Lime"],
+      "customDetails": false,
+      "inStock": true,
+      "image": "/images/clicker.jpg",
+      "stock": 8
+    },
+    {
+      "id": "twisty-egg",
+      "name": "Twisty dragon egg",
+      "description": "Twist it open, then twist it shut. A medium fidget.",
+      "price": 5,
+      "colours": ["Gold", "Purple", "Teal", "Pink"],
+      "customDetails": false,
+      "inStock": true,
+      "image": "/images/twisty-egg.jpg"
+    },
+    {
+      "id": "mini-gecko",
+      "name": "Mini flexi gecko",
+      "description": "A small bendy gecko. Good as a toy or bag buddy.",
+      "price": 4,
+      "colours": ["Orange", "Green", "Blue"],
+      "customDetails": false,
+      "inStock": true,
+      "image": "/images/mini-gecko.jpg"
+    },
+    {
+      "id": "bag-tag",
+      "name": "Bag tag",
+      "description": "A tag for a school bag. Type the name or word you want on it.",
+      "price": 3.0,
+      "discountPercent": 0,
+      "dealBadge": "",
+      "showDealBanner": false,
+      "colours": ["White", "Black", "Navy", "Pink"],
+      "customDetails": true,
+      "inStock": true,
+      "image": "/images/bag-tag.jpg",
+      "customLabel": "Name or word on the tag",
+      "customPlaceholder": "e.g. Sam",
+      "customMaxLength": 16
+    },
+    {
+      "id": "name-keychain",
+      "name": "Name keychain",
+      "description": "A keychain with a name or short word.",
+      "price": 4,
+      "colours": ["Red", "Blue", "Black", "White"],
+      "customDetails": true,
+      "customLabel": "Name or word on the keychain",
+      "customPlaceholder": "e.g. Riley",
+      "customMaxLength": 12,
+      "inStock": true,
+      "image": "/images/name-keychain.jpg"
+    }
+  ]
+}

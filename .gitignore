@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.DS_Store
+data/
+node_modules/
+.wrangler/
+.dev.vars
+package-lock.json
+worker-configuration.d.ts

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard · Fidget Orders</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-row">
+        <a class="brand" href="index.html">
+          <span class="brand-mark">FO</span>
+          <span>Dashboard</span>
+        </a>
+        <div class="top-links">
+          <a class="text-link" href="index.html">Shop</a>
+          <a class="text-link" href="orders.html">Orders</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="section-head">
+        <h1 class="page-title">Manage the shop</h1>
+        <p class="tagline">Add, change, or remove items. Set prices, discounts, deals, and photos.</p>
+      </div>
+
+      <section class="card" id="login-card">
+        <h2>Dashboard password</h2>
+        <form id="login-form" class="login-form">
+          <label>
+            Password
+            <input id="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button type="submit">Log in</button>
+        </form>
+        <p class="form-error" id="login-error" hidden></p>
+      </section>
+
+      <div id="dash" hidden>
+        <section class="card">
+          <div class="section-head row-head">
+            <h2>Shop text</h2>
+            <button type="button" class="secondary" id="logout-btn">Log out</button>
+          </div>
+          <form id="shop-form" class="fields">
+            <label>
+              Shop name
+              <input id="shop-name" maxlength="60" />
+            </label>
+            <label>
+              Tagline
+              <input id="tagline" maxlength="120" />
+            </label>
+            <label class="wide">
+              Front page description
+              <textarea id="about" maxlength="2000" rows="8"></textarea>
+            </label>
+            <label class="wide">
+              Pickup instructions
+              <textarea id="pickup" maxlength="500" rows="4"></textarea>
+            </label>
+            <div class="logo-edit wide">
+              <div class="logo-preview" id="logo-preview">IF</div>
+              <div class="logo-fields">
+                <label>Logo photo
+                  <input id="logo-photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />
+                </label>
+                <label>Logo colour
+                  <input id="logo-color" type="color" value="#0f7a62" />
+                </label>
+                <button type="button" class="secondary" id="remove-logo-btn">Remove logo photo</button>
+              </div>
+            </div>
+            <div class="photo-edit wide">
+              <img class="dash-thumb" id="hero-preview" src="images/hero.jpg" alt="Front page photo" />
+              <label>Front page photo
+                <input id="hero-photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />
+              </label>
+            </div>
+            <button type="submit">Save shop text</button>
+          </form>
+          <p class="form-ok" id="shop-ok" hidden></p>
+        </section>
+
+        <section>
+          <div class="section-head">
+            <h2>Orders</h2>
+            <p>Orders that come in show up here, with the amount they need to pay. Mark an order as delivered to hide it.</p>
+          </div>
+          <div id="order-list" class="order-list"></div>
+        </section>
+
+        <section>
+          <div class="section-head row-head">
+            <div>
+              <h2>Deals</h2>
+              <p>Make a deal for buying a certain item, or any items, then give any item free or one item from a list.</p>
+            </div>
+            <button type="button" id="add-deal-btn">Add deal</button>
+          </div>
+          <div id="deal-list" class="deal-list"></div>
+          <p class="form-error" id="deal-error" hidden></p>
+          <p class="form-ok" id="deal-ok" hidden></p>
+        </section>
+
+        <section>
+          <div class="section-head row-head">
+            <div>
+              <h2>Items</h2>
+              <p>Search for a product, then click its card to edit the price, discount, stock, free deal, and photo. Click Close when you are done.</p>
+            </div>
+            <button type="button" id="add-btn">Add item</button>
+          </div>
+          <label class="search-label">
+            Search products
+            <input id="item-search" type="search" placeholder="e.g. clicker" autocomplete="off" />
+          </label>
+          <p class="muted" id="search-note" hidden></p>
+          <div id="item-list" class="mini-list"></div>
+          <div id="item-editor" class="item-list"></div>
+          <p class="form-error" id="dash-error" hidden></p>
+          <p class="form-ok" id="dash-ok" hidden></p>
+        </section>
+      </div>
+    </main>
+
+    <script src="config.js"></script>
+    <script src="brand.js"></script>
+    <script src="shop-math.js"></script>
+    <script src="confirm-dialog.js"></script>
+    <script src="dashboard.js"></script>
+  </body>
+</html>
