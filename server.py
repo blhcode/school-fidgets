@@ -324,6 +324,7 @@ DEFAULT_COLOUR_LOOKS = {
     "Green": {"kind": "solid", "color": "#2f9e44"},
     "White": {"kind": "solid", "color": "#f4f1ea"},
     "Navy": {"kind": "solid", "color": "#1d3557"},
+    "Multicolour": {"kind": "gradient", "from": "#ef7d32", "to": "#7b4dff", "angle": 135},
 }
 
 
