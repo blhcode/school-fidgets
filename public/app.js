@@ -1,17 +1,10 @@
-const COLOUR_HEX = {
-  Red: "#d64545",
-  Blue: "#2f6fed",
-  Black: "#222831",
-  Lime: "#7cb518",
-  Gold: "#d4a017",
-  Purple: "#7b4dff",
-  Teal: "#1f9d8a",
-  Pink: "#e36bae",
-  Orange: "#ef7d32",
-  Green: "#2f9e44",
-  White: "#f4f1ea",
-  Navy: "#1d3557",
-};
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
 
 const state = {
   catalog: null,
@@ -139,7 +132,7 @@ function fillPickExtra(key, current) {
             const soldOut = colourSoldOut(item, colour);
             const left = colourStockLeft(item, colour);
             const extra = soldOut ? " · sold out" : left === null ? "" : ` · ${left} left`;
-            return `<option value="${colour}" ${colour === current.colour ? "selected" : ""} ${soldOut ? "disabled" : ""}>${colour}${extra}</option>`;
+            return `<option value="${escapeHtml(colour)}" ${colour === current.colour ? "selected" : ""} ${soldOut ? "disabled" : ""}>${escapeHtml(colour)}${extra}</option>`;
           })
           .join("")}
       </select>`;
@@ -202,9 +195,10 @@ function renderItems() {
             const soldOut = colourSoldOut(item, colour);
             const left = colourStockLeft(item, colour);
             const swatch = colour
-              ? `<span class="swatch"><span class="dot" style="background:${
-                  COLOUR_HEX[colour] || "#ccc"
-                }"></span>${colour}</span>`
+              ? `<span class="swatch"><span class="dot" style="background:${colourBackground(
+                  item,
+                  colour
+                )}"></span>${escapeHtml(colour)}</span>`
               : `<span class="swatch">Quantity</span>`;
             if (soldOut) {
               return `

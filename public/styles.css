@@ -474,6 +474,71 @@ h1 {
   }
 }
 
+.colour-editor {
+  margin: 4px 0 12px;
+}
+
+.add-colour-form,
+.colour-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f7f1e6;
+}
+
+.add-colour-form {
+  margin-bottom: 10px;
+}
+
+.look-kind,
+.look-fields,
+.look-controls,
+.colour-stock-fields,
+.colour-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+
+.colour-card-head {
+  align-items: center;
+}
+
+.colour-card-head strong {
+  flex: 1;
+}
+
+.colour-card-head .danger {
+  margin-left: auto;
+}
+
+.look-preview {
+  width: 28px;
+  height: 28px;
+}
+
+.look-controls label:not(.check),
+.look-fields label:not(.check),
+.add-colour-form label:not(.check),
+.colour-stock-fields label:not(.check) {
+  display: grid;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.look-kind .check,
+.look-controls .check {
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .colour-card-head .danger {
+    margin-left: 0;
+  }
+}
+
 .site-footer {
   border-top: 1px solid var(--line);
   padding: 18px 0 28px;

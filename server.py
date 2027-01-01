@@ -311,6 +311,68 @@ def unique_id(base: str, existing: set[str]) -> str:
     return candidate
 
 
+DEFAULT_COLOUR_LOOKS = {
+    "Red": {"kind": "solid", "color": "#d64545"},
+    "Blue": {"kind": "solid", "color": "#2f6fed"},
+    "Black": {"kind": "solid", "color": "#222831"},
+    "Lime": {"kind": "solid", "color": "#7cb518"},
+    "Gold": {"kind": "solid", "color": "#d4a017"},
+    "Purple": {"kind": "solid", "color": "#7b4dff"},
+    "Teal": {"kind": "solid", "color": "#1f9d8a"},
+    "Pink": {"kind": "solid", "color": "#e36bae"},
+    "Orange": {"kind": "solid", "color": "#ef7d32"},
+    "Green": {"kind": "solid", "color": "#2f9e44"},
+    "White": {"kind": "solid", "color": "#f4f1ea"},
+    "Navy": {"kind": "solid", "color": "#1d3557"},
+}
+
+
+def clean_hex(value, fallback: str = "") -> str:
+    text = str(value or "").strip()
+    if len(text) == 7 and text.startswith("#") and all(ch in "0123456789abcdefABCDEF" for ch in text[1:]):
+        return text.lower()
+    return fallback
+
+
+def default_colour_look(name: str) -> dict:
+    look = DEFAULT_COLOUR_LOOKS.get(name) or {"kind": "solid", "color": "#8a8f99"}
+    return dict(look)
+
+
+def parse_colour_look(raw, name: str) -> dict:
+    fallback = default_colour_look(name)
+    if not isinstance(raw, dict):
+        return fallback
+    kind = str(raw.get("kind") or "solid").strip().lower()
+    if kind == "gradient":
+        try:
+            angle = int(round(float(raw.get("angle"))))
+        except (TypeError, ValueError):
+            angle = 135
+        return {
+            "kind": "gradient",
+            "from": clean_hex(raw.get("from"), fallback.get("color") or "#888888"),
+            "to": clean_hex(raw.get("to"), "#cccccc"),
+            "angle": max(0, min(360, angle)),
+        }
+    return {
+        "kind": "solid",
+        "color": clean_hex(raw.get("color"), fallback.get("color") or "#8a8f99"),
+    }
+
+
+def parse_colour_looks(value, colours: list[str]) -> dict:
+    source = value if isinstance(value, dict) else {}
+    by_lower = {str(key).lower(): raw for key, raw in source.items()}
+    looks = {}
+    for colour in colours:
+        raw = source.get(colour)
+        if raw is None:
+            raw = by_lower.get(colour.lower())
+        looks[colour] = parse_colour_look(raw, colour)
+    return looks
+
+
 def parse_colours(value) -> list[str]:
     if isinstance(value, list):
         parts = value
@@ -983,6 +1045,7 @@ def normalize_item(raw, existing_ids: set[str], keep_id: str | None = None):
         if colour_error:
             return None, colour_error
         item["colourStock"] = colour_stock
+        item["colourLooks"] = parse_colour_looks(raw.get("colourLooks"), item["colours"])
         item["inStock"] = item_available(item)
     elif "stock" in raw:
         stock = parse_stock(raw.get("stock"))
@@ -1536,6 +1599,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return
                 if not item.get("colours") and "stock" not in payload and "stock" in by_id[item_id]:
                     item["stock"] = by_id[item_id]["stock"]
+                if item.get("colours") and "colourLooks" not in payload:
+                    item["colourLooks"] = parse_colour_looks(by_id[item_id].get("colourLooks"), item["colours"])
                 catalog["items"] = [item if existing.get("id") == item_id else existing for existing in catalog.get("items") or []]
                 error = sync_item_deal(catalog, item, payload)
                 if error:

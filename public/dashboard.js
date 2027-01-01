@@ -85,10 +85,9 @@ function itemCard(item) {
       <label>Discount % <input data-field="discountPercent" type="number" min="0" max="90" step="1" value="${item.discountPercent || 0}" /></label>
       <label>Deal badge <input data-field="dealBadge" maxlength="40" value="${escapeAttr(item.dealBadge || "")}" placeholder="30% off" /></label>
       <label class="wide">Description <input data-field="description" maxlength="240" value="${escapeAttr(item.description || "")}" /></label>
-      <label class="wide">Colours, separated by commas <input data-field="colours" value="${escapeAttr((item.colours || []).join(", "))}" /></label>
     </div>
-    <div class="colour-stock" data-colour-stock>
-      ${colourStockRows(item)}
+    <div data-colour-editor>
+      ${colourEditorHtml(item)}
     </div>
     <div class="photo-edit">
       ${
@@ -145,21 +144,7 @@ function itemCard(item) {
     freeFields.hidden = !freeToggle.checked;
   });
 
-  const coloursInput = card.querySelector('[data-field="colours"]');
-  const colourStockBox = card.querySelector("[data-colour-stock]");
-  coloursInput.addEventListener("input", () => {
-    const current = readColourStock(card);
-    colourStockBox.innerHTML = colourStockRows({
-      id: card.dataset.id || "",
-      colours: parseColourList(coloursInput.value),
-      colourStock: current,
-      stock: card.querySelector('[data-field="stock"]') ? card.querySelector('[data-field="stock"]').value : item.stock,
-      inStock: card.querySelector('[data-colour-sold-out=""]')
-        ? !card.querySelector('[data-colour-sold-out=""]').checked
-        : item.inStock,
-    });
-    bindColourStockButtons(card);
-  });
+  bindColourEditor(card);
 
   const photoInput = card.querySelector('[data-field="photo"]');
   const preview = card.querySelector(".dash-thumb");
@@ -181,7 +166,6 @@ function itemCard(item) {
   card.querySelector(".save-btn").addEventListener("click", () => saveItem(card));
   card.querySelector(".delete-btn").addEventListener("click", () => removeItem(card));
   card.querySelector(".close-btn").addEventListener("click", () => closeEditor());
-  bindColourStockButtons(card);
   return card;
 }
 
@@ -198,11 +182,267 @@ async function uploadPhoto(itemId, file) {
   return data;
 }
 
-function parseColourList(value) {
-  return String(value || "")
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
+function colourEditorHtml(item) {
+  const colours = item.colours || [];
+  return `
+    <div class="colour-editor">
+      <div class="section-head row-head">
+        <p class="sold-out-label">Colours</p>
+        <button type="button" class="secondary" data-show-add-colour>Add colour</button>
+      </div>
+      <div class="add-colour-form" data-add-colour-form hidden>
+        <label>Name
+          <input data-new-colour-name maxlength="30" placeholder="e.g. Galaxy" />
+        </label>
+        <div class="look-kind">
+          <label class="check"><input type="radio" name="new-colour-kind" value="solid" checked data-new-kind /> Solid</label>
+          <label class="check"><input type="radio" name="new-colour-kind" value="gradient" data-new-kind /> Gradient</label>
+        </div>
+        <div class="look-fields" data-new-solid>
+          <label>Colour <input type="color" data-new-color value="#7b4dff" /></label>
+        </div>
+        <div class="look-fields" data-new-gradient hidden>
+          <label>From <input type="color" data-new-from value="#ff8a00" /></label>
+          <label>To <input type="color" data-new-to value="#7b4dff" /></label>
+          <label>Angle <input type="range" min="0" max="360" value="135" data-new-angle /></label>
+        </div>
+        <span class="dot look-preview" data-new-preview></span>
+        <div class="editor-actions">
+          <button type="button" data-confirm-colour>Add</button>
+          <button type="button" class="secondary" data-cancel-colour>Cancel</button>
+        </div>
+      </div>
+      <div class="colour-stock-rows">
+        ${colours.map((colour, index) => colourCardHtml(item, colour, index)).join("")}
+        ${colours.length ? "" : plainStockHtml(item)}
+      </div>
+      ${colours.length ? "" : `<p class="muted">Add a colour when this item comes in more than one.</p>`}
+    </div>
+  `;
+}
+
+function colourCardHtml(item, colour, index) {
+  const look = colourLook(item, colour);
+  const stock = colourStockValue(item, colour);
+  const soldOut = colourSoldOutChecked(item, colour);
+  const canAdd = Boolean(item.id);
+  const gradient = look.kind === "gradient";
+  return `
+    <div class="colour-card" data-colour-row="${escapeAttr(colour)}">
+      <div class="colour-card-head">
+        <span class="dot look-preview" data-colour-preview></span>
+        <strong>${escapeAttr(colour)}</strong>
+        <button type="button" class="danger" data-remove-colour>Remove</button>
+      </div>
+      <div class="look-controls">
+        <label class="check"><input type="radio" name="look-${index}" value="solid" data-look-kind ${gradient ? "" : "checked"} /> Solid</label>
+        <label class="check"><input type="radio" name="look-${index}" value="gradient" data-look-kind ${gradient ? "checked" : ""} /> Gradient</label>
+        <label data-solid-fields ${gradient ? "hidden" : ""}>Colour
+          <input type="color" data-look-color value="${escapeAttr(look.color || look.from || "#8a8f99")}" />
+        </label>
+        <label data-gradient-fields ${gradient ? "" : "hidden"}>From
+          <input type="color" data-look-from value="${escapeAttr(look.from || "#ff8a00")}" />
+        </label>
+        <label data-gradient-fields ${gradient ? "" : "hidden"}>To
+          <input type="color" data-look-to value="${escapeAttr(look.to || "#7b4dff")}" />
+        </label>
+        <label data-gradient-fields ${gradient ? "" : "hidden"}>Angle
+          <input type="range" min="0" max="360" value="${Number.isFinite(look.angle) ? look.angle : 135}" data-look-angle />
+        </label>
+      </div>
+      <div class="colour-stock-fields">
+        <label>How many left
+          <input data-colour-stock-value="${escapeAttr(colour)}" type="number" min="0" max="9999" step="1" value="${stock}" placeholder="No limit" />
+        </label>
+        <label>Add
+          <input data-colour-add="${escapeAttr(colour)}" type="number" min="1" max="9999" step="1" placeholder="e.g. 10" ${canAdd ? "" : "disabled"} />
+        </label>
+        <button type="button" class="secondary" data-colour-add-btn="${escapeAttr(colour)}" ${canAdd ? "" : "disabled"}>Add stock</button>
+        <label class="check">
+          <input type="checkbox" data-colour-sold-out="${escapeAttr(colour)}" ${soldOut ? "checked" : ""} />
+          Sold out
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+function plainStockHtml(item) {
+  const stock = colourStockValue(item, "");
+  const soldOut = colourSoldOutChecked(item, "");
+  const canAdd = Boolean(item.id);
+  return `
+    <div class="colour-card" data-colour-row="">
+      <strong>This item</strong>
+      <div class="colour-stock-fields">
+        <label>How many left
+          <input data-colour-stock-value="" type="number" min="0" max="9999" step="1" value="${stock}" placeholder="No limit" />
+        </label>
+        <label>Add
+          <input data-colour-add="" type="number" min="1" max="9999" step="1" placeholder="e.g. 10" ${canAdd ? "" : "disabled"} />
+        </label>
+        <button type="button" class="secondary" data-colour-add-btn="" ${canAdd ? "" : "disabled"}>Add stock</button>
+        <label class="check">
+          <input type="checkbox" data-colour-sold-out="" ${soldOut ? "checked" : ""} />
+          Sold out
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+function paintPreview(target, look) {
+  if (!target) return;
+  const fake = { colourLooks: { Preview: look } };
+  target.style.background = colourBackground(fake, "Preview");
+}
+
+function lookFromCard(row) {
+  const gradient = Boolean(row.querySelector('[data-look-kind][value="gradient"]:checked'));
+  return gradient
+    ? {
+        kind: "gradient",
+        from: (row.querySelector("[data-look-from]") || {}).value || "#ff8a00",
+        to: (row.querySelector("[data-look-to]") || {}).value || "#7b4dff",
+        angle: Number((row.querySelector("[data-look-angle]") || {}).value || 135),
+      }
+    : {
+        kind: "solid",
+        color: (row.querySelector("[data-look-color]") || {}).value || "#8a8f99",
+      };
+}
+
+function refreshRowPreview(row) {
+  paintPreview(row.querySelector("[data-colour-preview]"), lookFromCard(row));
+  const gradient = lookFromCard(row).kind === "gradient";
+  row.querySelectorAll("[data-solid-fields]").forEach((field) => {
+    field.hidden = gradient;
+  });
+  row.querySelectorAll("[data-gradient-fields]").forEach((field) => {
+    field.hidden = !gradient;
+  });
+}
+
+function readColourLooks(card) {
+  const looks = {};
+  card.querySelectorAll("[data-colour-row]").forEach((row) => {
+    const colour = row.dataset.colourRow || "";
+    if (!colour) return;
+    looks[colour] = lookFromCard(row);
+  });
+  return looks;
+}
+
+function editorState(card) {
+  return {
+    id: card.dataset.id || "",
+    colours: [...card.querySelectorAll("[data-colour-row]")]
+      .map((row) => row.dataset.colourRow || "")
+      .filter(Boolean),
+    colourLooks: readColourLooks(card),
+    colourStock: readColourStock(card),
+    stock: (card.querySelector('[data-colour-stock-value=""]') || {}).value,
+    inStock: !(card.querySelector('[data-colour-sold-out=""]') || {}).checked,
+  };
+}
+
+function renderColourEditor(card, item) {
+  const box = card.querySelector("[data-colour-editor]");
+  box.innerHTML = colourEditorHtml(item);
+  bindColourEditor(card);
+}
+
+function newColourLook(form) {
+  const gradient = Boolean(form.querySelector('[data-new-kind][value="gradient"]:checked'));
+  return gradient
+    ? {
+        kind: "gradient",
+        from: form.querySelector("[data-new-from]").value,
+        to: form.querySelector("[data-new-to]").value,
+        angle: Number(form.querySelector("[data-new-angle]").value || 135),
+      }
+    : { kind: "solid", color: form.querySelector("[data-new-color]").value };
+}
+
+function bindColourEditor(card) {
+  const form = card.querySelector("[data-add-colour-form]");
+  const showButton = card.querySelector("[data-show-add-colour]");
+  const preview = form && form.querySelector("[data-new-preview]");
+  const syncNewPreview = () => {
+    if (!form) return;
+    const look = newColourLook(form);
+    const gradient = look.kind === "gradient";
+    form.querySelector("[data-new-solid]").hidden = gradient;
+    form.querySelector("[data-new-gradient]").hidden = !gradient;
+    paintPreview(preview, look);
+  };
+  if (showButton) {
+    showButton.addEventListener("click", () => {
+      form.hidden = false;
+      showButton.hidden = true;
+      form.querySelector("[data-new-colour-name]").focus();
+      syncNewPreview();
+    });
+  }
+  if (form) {
+    form.querySelectorAll("[data-new-kind], [data-new-color], [data-new-from], [data-new-to], [data-new-angle]").forEach((input) => {
+      input.addEventListener("input", syncNewPreview);
+      input.addEventListener("change", syncNewPreview);
+    });
+    form.querySelector("[data-cancel-colour]").addEventListener("click", () => {
+      form.hidden = true;
+      showButton.hidden = false;
+      form.querySelector("[data-new-colour-name]").value = "";
+    });
+    form.querySelector("[data-confirm-colour]").addEventListener("click", () => {
+      const name = form.querySelector("[data-new-colour-name]").value.trim().replace(/\s+/g, " ");
+      showError(dashError, "");
+      if (!name) {
+        showError(dashError, "Enter a name for the colour.");
+        return;
+      }
+      if (name.length > 30) {
+        showError(dashError, "Colour names can be up to 30 letters.");
+        return;
+      }
+      const state = editorState(card);
+      if (state.colours.some((colour) => colour.toLowerCase() === name.toLowerCase())) {
+        showError(dashError, `${name} is already a colour on this item.`);
+        return;
+      }
+      state.colours.push(name);
+      state.colourLooks[name] = newColourLook(form);
+      state.colourStock[name] = { stock: "", soldOut: false };
+      renderColourEditor(card, state);
+      showOk(dashOk, "");
+    });
+  }
+  card.querySelectorAll("[data-colour-row]").forEach((row) => {
+    if (row.dataset.colourRow) refreshRowPreview(row);
+    row.querySelectorAll("[data-look-kind], [data-look-color], [data-look-from], [data-look-to], [data-look-angle]").forEach((input) => {
+      const update = () => refreshRowPreview(row);
+      input.addEventListener("input", update);
+      input.addEventListener("change", update);
+    });
+    const remove = row.querySelector("[data-remove-colour]");
+    if (remove) {
+      remove.addEventListener("click", async () => {
+        const colour = row.dataset.colourRow || "";
+        const confirmed = await askConfirm({
+          title: `Remove ${colour}?`,
+          message: "This colour comes off the item when you save.",
+          confirmLabel: "Remove",
+        });
+        if (!confirmed) return;
+        const state = editorState(card);
+        state.colours = state.colours.filter((entry) => entry !== colour);
+        delete state.colourLooks[colour];
+        delete state.colourStock[colour];
+        renderColourEditor(card, state);
+      });
+    }
+  });
+  bindColourStockButtons(card);
 }
 
 function colourStockValue(item, colour) {
@@ -217,42 +457,6 @@ function colourSoldOutChecked(item, colour) {
   const entry = colourEntry(item, colour);
   if (entry && typeof entry === "object") return Boolean(entry.soldOut) || colourStockLeft(item, colour) === 0;
   return colourSoldOut(item, colour);
-}
-
-function colourStockRows(item) {
-  const colours = item.colours || [];
-  const rows = colours.length ? colours : [""];
-  const canAdd = Boolean(item.id);
-  return `
-    <p class="sold-out-label">${colours.length ? "How many left for each colour" : "How many left"}</p>
-    <div class="colour-stock-rows">
-      ${rows
-        .map((colour) => {
-          const stock = colourStockValue(item, colour);
-          const soldOut = colourSoldOutChecked(item, colour);
-          return `
-        <div class="colour-stock-row" data-colour-row="${escapeAttr(colour)}">
-          <strong>${escapeAttr(colour || "This item")}</strong>
-          <label>How many left
-            <input data-colour-stock-value="${escapeAttr(colour)}" type="number" min="0" max="9999" step="1" value="${stock}" placeholder="No limit" />
-          </label>
-          <label>Add
-            <input data-colour-add="${escapeAttr(colour)}" type="number" min="1" max="9999" step="1" placeholder="e.g. 10" ${
-              canAdd ? "" : "disabled"
-            } />
-          </label>
-          <button type="button" class="secondary" data-colour-add-btn="${escapeAttr(colour)}" ${canAdd ? "" : "disabled"}>Add stock</button>
-          <label class="check">
-            <input type="checkbox" data-colour-sold-out="${escapeAttr(colour)}" ${soldOut ? "checked" : ""} />
-            Sold out
-          </label>
-        </div>
-      `;
-        })
-        .join("")}
-    </div>
-    ${colours.length ? "" : `<p class="muted">Add colours to set how many are left for each colour.</p>`}
-  `;
 }
 
 function readColourStock(card) {
@@ -292,7 +496,8 @@ function readCard(card) {
     dealBadge: get("dealBadge").value,
     showDealBanner: get("showDealBanner").checked,
     description: get("description").value,
-    colours: get("colours").value,
+    colours: editorState(card).colours,
+    colourLooks: readColourLooks(card),
     colourStock: readColourStock(card),
     image: get("image").value,
     inStock: !(card.querySelector('[data-colour-sold-out=""]') || {}).checked,

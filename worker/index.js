@@ -91,6 +91,65 @@ function uniqueId(base, existing) {
   return candidate;
 }
 
+const DEFAULT_COLOUR_LOOKS = {
+  Red: { kind: "solid", color: "#d64545" },
+  Blue: { kind: "solid", color: "#2f6fed" },
+  Black: { kind: "solid", color: "#222831" },
+  Lime: { kind: "solid", color: "#7cb518" },
+  Gold: { kind: "solid", color: "#d4a017" },
+  Purple: { kind: "solid", color: "#7b4dff" },
+  Teal: { kind: "solid", color: "#1f9d8a" },
+  Pink: { kind: "solid", color: "#e36bae" },
+  Orange: { kind: "solid", color: "#ef7d32" },
+  Green: { kind: "solid", color: "#2f9e44" },
+  White: { kind: "solid", color: "#f4f1ea" },
+  Navy: { kind: "solid", color: "#1d3557" },
+};
+
+function cleanHex(value, fallback = "") {
+  const text = String(value || "").trim();
+  if (text.length === 7 && text.startsWith("#") && /^[0-9a-fA-F]+$/.test(text.slice(1))) {
+    return text.toLowerCase();
+  }
+  return fallback;
+}
+
+function defaultColourLook(name) {
+  return { ...(DEFAULT_COLOUR_LOOKS[name] || { kind: "solid", color: "#8a8f99" }) };
+}
+
+function parseColourLook(raw, name) {
+  const fallback = defaultColourLook(name);
+  if (!raw || typeof raw !== "object") return fallback;
+  const kind = String(raw.kind || "solid").trim().toLowerCase();
+  if (kind === "gradient") {
+    const parsed = Number(raw.angle);
+    const angle = Number.isFinite(parsed) ? Math.round(parsed) : 135;
+    return {
+      kind: "gradient",
+      from: cleanHex(raw.from, fallback.color || "#888888"),
+      to: cleanHex(raw.to, "#cccccc"),
+      angle: Math.max(0, Math.min(360, angle)),
+    };
+  }
+  return {
+    kind: "solid",
+    color: cleanHex(raw.color, fallback.color || "#8a8f99"),
+  };
+}
+
+function parseColourLooks(value, colours) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const byLower = {};
+  for (const [key, raw] of Object.entries(source)) byLower[String(key).toLowerCase()] = raw;
+  const looks = {};
+  for (const colour of colours || []) {
+    const raw = Object.prototype.hasOwnProperty.call(source, colour) ? source[colour] : byLower[colour.toLowerCase()];
+    looks[colour] = parseColourLook(raw, colour);
+  }
+  return looks;
+}
+
 function parseColours(value) {
   const parts = Array.isArray(value) ? value : String(value || "").replaceAll("\n", ",").split(",");
   const colours = [];
@@ -662,6 +721,7 @@ function normalizeItem(raw, existingIds, keepId = null) {
     const [colourStock, colourError] = parseColourStock(raw.colourStock, item.colours, name);
     if (colourError) return [null, colourError];
     item.colourStock = colourStock;
+    item.colourLooks = parseColourLooks(raw.colourLooks, item.colours);
     item.inStock = itemAvailable(item);
   } else if ("stock" in raw) {
     const stock = parseStock(raw.stock);
@@ -1350,6 +1410,9 @@ export class Shop extends DurableObject {
       if (itemError) return json({ error: itemError }, 400);
       if (!(item.colours || []).length && !("stock" in (payload || {})) && "stock" in byId[itemId]) {
         item.stock = byId[itemId].stock;
+      }
+      if ((item.colours || []).length && !("colourLooks" in (payload || {}))) {
+        item.colourLooks = parseColourLooks(byId[itemId].colourLooks, item.colours);
       }
       catalog.items = (catalog.items || []).map((existing) => (existing.id === itemId ? item : existing));
       const dealError = syncItemDeal(catalog, item, payload || {});

@@ -1,3 +1,50 @@
+const DEFAULT_COLOUR_LOOKS = {
+  Red: { kind: "solid", color: "#d64545" },
+  Blue: { kind: "solid", color: "#2f6fed" },
+  Black: { kind: "solid", color: "#222831" },
+  Lime: { kind: "solid", color: "#7cb518" },
+  Gold: { kind: "solid", color: "#d4a017" },
+  Purple: { kind: "solid", color: "#7b4dff" },
+  Teal: { kind: "solid", color: "#1f9d8a" },
+  Pink: { kind: "solid", color: "#e36bae" },
+  Orange: { kind: "solid", color: "#ef7d32" },
+  Green: { kind: "solid", color: "#2f9e44" },
+  White: { kind: "solid", color: "#f4f1ea" },
+  Navy: { kind: "solid", color: "#1d3557" },
+};
+
+function cleanHex(value) {
+  const text = String(value || "").trim();
+  return /^#[0-9a-fA-F]{6}$/.test(text) ? text.toLowerCase() : "";
+}
+
+function colourLook(item, name) {
+  const looks = (item && item.colourLooks) || {};
+  const stored = looks[name] || DEFAULT_COLOUR_LOOKS[name] || {};
+  const parsedAngle = Number(stored.angle);
+  const angle = Math.max(0, Math.min(360, Math.round(Number.isFinite(parsedAngle) ? parsedAngle : 135)));
+  if (stored.kind === "gradient") {
+    return {
+      kind: "gradient",
+      from: cleanHex(stored.from) || "#888888",
+      to: cleanHex(stored.to) || "#cccccc",
+      angle,
+    };
+  }
+  return {
+    kind: "solid",
+    color: cleanHex(stored.color) || "#8a8f99",
+  };
+}
+
+function colourBackground(item, name) {
+  const look = colourLook(item, name);
+  if (look.kind === "gradient") {
+    return `linear-gradient(${look.angle}deg, ${look.from}, ${look.to})`;
+  }
+  return look.color;
+}
+
 function money(value) {
   return `$${Number(value).toFixed(value % 1 ? 2 : 0)}`;
 }

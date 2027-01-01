@@ -12,4 +12,4 @@ Use **Suggestions** to ask for something the shop does not sell yet. Spelling is
 
 ## Dashboard
 
-The dashboard is for managing items, deals, photos, how many of each colour are left, sold-out colours, incoming orders, and grouped suggestions. It asks for the shop password. **Clear all suggestions** empties the list when you want a fresh start.
+The dashboard is for managing items, deals, photos, colours including custom solids and gradients, how many of each colour are left, sold-out colours, incoming orders, and grouped suggestions. It asks for the shop password. **Clear all suggestions** empties the list when you want a fresh start.
