@@ -51,7 +51,7 @@ function currentLines() {
     const colours = item.colours && item.colours.length ? item.colours : [""];
     for (const colour of colours) {
       const quantity = state.qty[keyFor(item.id, colour)] || 0;
-      if (quantity > 0) {
+      if (quantity > 0 && !colourSoldOut(item, colour)) {
         lines.push({
           itemId: item.id,
           colour,
@@ -135,7 +135,10 @@ function fillPickExtra(key, current) {
       <select data-pick-colour="${key}">
         <option value="">Choose a colour</option>
         ${colours
-          .map((colour) => `<option value="${colour}" ${colour === current.colour ? "selected" : ""}>${colour}</option>`)
+          .map((colour) => {
+            const soldOut = colourSoldOut(item, colour);
+            return `<option value="${colour}" ${colour === current.colour ? "selected" : ""} ${soldOut ? "disabled" : ""}>${colour}${soldOut ? " · sold out" : ""}</option>`;
+          })
           .join("")}
       </select>`;
     extra.append(label);
@@ -175,6 +178,7 @@ function itemOrdered(itemId) {
 function changeQty(itemId, colour, delta) {
   const key = keyFor(itemId, colour);
   const item = (state.catalog.items || []).find((entry) => entry.id === itemId);
+  if (delta > 0 && colourSoldOut(item, colour)) return;
   const left = stockLeft(item);
   let next = Math.max(0, Math.min(20, (state.qty[key] || 0) + delta));
   if (delta > 0 && left !== null) {
@@ -201,11 +205,20 @@ function renderItems() {
       : colours
           .map((colour) => {
             const key = keyFor(item.id, colour);
+            const soldOut = colourSoldOut(item, colour);
             const swatch = colour
               ? `<span class="swatch"><span class="dot" style="background:${
                   COLOUR_HEX[colour] || "#ccc"
                 }"></span>${colour}</span>`
               : `<span class="swatch">Quantity</span>`;
+            if (soldOut) {
+              return `
+          <div class="colour-row is-sold-out">
+            ${swatch}
+            <p class="sold-out">Sold out</p>
+          </div>
+        `;
+            }
             return `
           <div class="colour-row">
             ${swatch}
@@ -338,6 +351,10 @@ function validateCart() {
       }
       if ((item.colours || []).length && !pick.colour) {
         setError(`Pick a colour for the free ${item.name}.`);
+        return null;
+      }
+      if (colourSoldOut(item, pick.colour)) {
+        setError(`${item.name} in ${pick.colour} is sold out.`);
         return null;
       }
       if (item.customDetails && !(pick.details || "").trim()) {

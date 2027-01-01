@@ -107,9 +107,26 @@ function stockLeft(item) {
   return Math.max(0, Math.floor(left));
 }
 
+function soldOutColours(item) {
+  return Array.isArray(item && item.soldOutColours) ? item.soldOutColours : [];
+}
+
+function colourSoldOut(item, colour) {
+  if (!colour) return false;
+  const key = String(colour).toLowerCase();
+  return soldOutColours(item).some((entry) => String(entry).toLowerCase() === key);
+}
+
+function availableColours(item) {
+  return (item && item.colours ? item.colours : []).filter((colour) => !colourSoldOut(item, colour));
+}
+
 function itemAvailable(item) {
   const left = stockLeft(item);
-  return left === null || left > 0;
+  if (!(left === null || left > 0)) return false;
+  const colours = (item && item.colours) || [];
+  if (colours.length && !availableColours(item).length) return false;
+  return true;
 }
 
 function allowedFreeItems(deal, catalog) {

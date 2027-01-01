@@ -100,9 +100,26 @@ def stock_left(item) -> int | None:
     return parsed
 
 
+def sold_out_colours(item) -> list[str]:
+    colours = item.get("colours") or []
+    wanted = {str(colour).lower() for colour in item.get("soldOutColours") or []}
+    return [colour for colour in colours if colour.lower() in wanted]
+
+
+def colour_sold_out(item, colour: str) -> bool:
+    if not colour:
+        return False
+    return colour.lower() in {entry.lower() for entry in sold_out_colours(item)}
+
+
 def item_available(item) -> bool:
     left = stock_left(item)
-    return left is None or left > 0
+    if not (left is None or left > 0):
+        return False
+    colours = item.get("colours") or []
+    if colours and all(colour_sold_out(item, colour) for colour in colours):
+        return False
+    return True
 
 
 def needed_stock(lines) -> dict[str, int]:
@@ -193,6 +210,11 @@ def parse_colours(value) -> list[str]:
             colours.append(colour)
             seen.add(key)
     return colours
+
+
+def parse_sold_out_colours(value, colours: list[str]) -> list[str]:
+    wanted = {colour.lower() for colour in parse_colours(value)}
+    return [colour for colour in colours if colour.lower() in wanted]
 
 
 def clean_color(value) -> str:
@@ -707,6 +729,8 @@ def add_choice_gifts(lines, catalog, raw_picks):
             if colours:
                 if colour not in colours:
                     return f"Pick a colour for the free {item['name']}."
+                if colour_sold_out(item, colour):
+                    return f"{item['name']} in {colour} is sold out."
             else:
                 colour = ""
             details = ""
@@ -839,6 +863,7 @@ def normalize_item(raw, existing_ids: set[str], keep_id: str | None = None):
         "inStock": raw.get("inStock", True) is not False,
         "image": clean_image(raw.get("image")),
     }
+    item["soldOutColours"] = parse_sold_out_colours(raw.get("soldOutColours"), item["colours"])
     if "stock" in raw:
         stock = parse_stock(raw.get("stock"))
         if stock is False:
@@ -895,6 +920,8 @@ def validate_order(payload):
         if colours:
             if colour not in colours:
                 return None, f"Pick a colour for {item['name']}."
+            if colour_sold_out(item, colour):
+                return None, f"{item['name']} in {colour} is sold out."
         else:
             colour = ""
 

@@ -87,6 +87,9 @@ function itemCard(item) {
       <label class="wide">Description <input data-field="description" maxlength="240" value="${escapeAttr(item.description || "")}" /></label>
       <label class="wide">Colours, separated by commas <input data-field="colours" value="${escapeAttr((item.colours || []).join(", "))}" /></label>
     </div>
+    <div class="sold-out-colours" data-sold-out-colours>
+      ${soldOutColourChecks(item.colours || [], item.soldOutColours || [])}
+    </div>
     <div class="photo-edit">
       ${
         item.image
@@ -155,6 +158,15 @@ function itemCard(item) {
     freeFields.hidden = !freeToggle.checked;
   });
 
+  const coloursInput = card.querySelector('[data-field="colours"]');
+  const soldOutBox = card.querySelector("[data-sold-out-colours]");
+  coloursInput.addEventListener("input", () => {
+    const selected = [...soldOutBox.querySelectorAll("[data-sold-out-colour]:checked")].map(
+      (input) => input.dataset.soldOutColour
+    );
+    soldOutBox.innerHTML = soldOutColourChecks(parseColourList(coloursInput.value), selected);
+  });
+
   const photoInput = card.querySelector('[data-field="photo"]');
   const preview = card.querySelector(".dash-thumb");
   photoInput.addEventListener("change", () => {
@@ -192,6 +204,37 @@ async function uploadPhoto(itemId, file) {
   return data;
 }
 
+function parseColourList(value) {
+  return String(value || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function soldOutColourChecks(colours, soldOut) {
+  const sold = new Set((soldOut || []).map((colour) => String(colour).toLowerCase()));
+  if (!colours.length) {
+    return `<p class="muted">Add colours to mark a single colour as sold out.</p>`;
+  }
+  return `
+    <p class="sold-out-label">Sold out colours</p>
+    <div class="sold-out-checks">
+      ${colours
+        .map(
+          (colour) => `
+        <label class="check">
+          <input type="checkbox" data-sold-out-colour="${escapeAttr(colour)}" ${
+            sold.has(colour.toLowerCase()) ? "checked" : ""
+          } />
+          ${escapeAttr(colour)}
+        </label>
+      `
+        )
+        .join("")}
+    </div>
+  `;
+}
+
 function escapeAttr(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -209,6 +252,9 @@ function readCard(card) {
     showDealBanner: get("showDealBanner").checked,
     description: get("description").value,
     colours: get("colours").value,
+    soldOutColours: [...card.querySelectorAll("[data-sold-out-colour]:checked")].map(
+      (input) => input.dataset.soldOutColour
+    ),
     image: get("image").value,
     inStock: !get("outOfStock").checked,
     stock: get("stock").value,
@@ -247,12 +293,15 @@ function miniCard(item) {
     ? `<img src="${escapeAttr(assetUrl(item.image))}" alt="" />`
     : `<div class="photo-fallback">${escapeAttr((item.name || "?").slice(0, 1))}</div>`;
   const left = stockLeft(item);
+  const soldOutCount = (item.soldOutColours || []).length;
   const stock =
-    item.inStock === false || left === 0
+    item.inStock === false || left === 0 || !itemAvailable(item)
       ? "Out of stock"
-      : left === null
-        ? "In stock"
-        : `${left} left`;
+      : soldOutCount
+        ? `${soldOutCount} colour${soldOutCount === 1 ? "" : "s"} sold out`
+        : left === null
+          ? "In stock"
+          : `${left} left`;
   button.innerHTML = `
     ${photo}
     <div>
@@ -855,6 +904,7 @@ document.getElementById("add-btn").addEventListener("click", () => {
       showDealBanner: false,
       description: "",
       colours: [],
+      soldOutColours: [],
       customDetails: false,
       inStock: true,
       image: "",

@@ -106,6 +106,11 @@ function parseColours(value) {
   return colours;
 }
 
+function parseSoldOutColours(value, colours) {
+  const wanted = new Set(parseColours(value).map((colour) => colour.toLowerCase()));
+  return (colours || []).filter((colour) => wanted.has(colour.toLowerCase()));
+}
+
 function cleanColor(value) {
   const text = String(value || "").trim();
   if (text.length === 7 && text.startsWith("#") && /^[0-9a-fA-F]+$/.test(text.slice(1))) {
@@ -161,9 +166,23 @@ function stockLeft(item) {
   return parsed;
 }
 
+function soldOutColours(item) {
+  const colours = (item && item.colours) || [];
+  const wanted = new Set(((item && item.soldOutColours) || []).map((colour) => String(colour).toLowerCase()));
+  return colours.filter((colour) => wanted.has(String(colour).toLowerCase()));
+}
+
+function colourSoldOut(item, colour) {
+  if (!colour) return false;
+  return soldOutColours(item).some((entry) => entry.toLowerCase() === String(colour).toLowerCase());
+}
+
 function itemAvailable(item) {
   const left = stockLeft(item);
-  return left === null || left > 0;
+  if (!(left === null || left > 0)) return false;
+  const colours = (item && item.colours) || [];
+  if (colours.length && colours.every((colour) => colourSoldOut(item, colour))) return false;
+  return true;
 }
 
 function neededStock(lines) {
@@ -418,6 +437,7 @@ function addChoiceGifts(lines, catalog, rawPicks) {
       let colour = cleanText(raw.colour, 30);
       if (colours.length) {
         if (!colours.includes(colour)) return `Pick a colour for the free ${item.name}.`;
+        if (colourSoldOut(item, colour)) return `${item.name} in ${colour} is sold out.`;
       } else {
         colour = "";
       }
@@ -528,6 +548,7 @@ function normalizeItem(raw, existingIds, keepId = null) {
     inStock: raw.inStock !== false,
     image: cleanImage(raw.image),
   };
+  item.soldOutColours = parseSoldOutColours(raw.soldOutColours, item.colours);
   if ("stock" in raw) {
     const stock = parseStock(raw.stock);
     if (stock === false) return [null, `How many available for ${name} must be between 0 and ${MAX_STOCK}.`];
@@ -869,6 +890,7 @@ export class Shop extends DurableObject {
       let colour = cleanText(raw.colour, 30);
       if (colours.length) {
         if (!colours.includes(colour)) return [null, `Pick a colour for ${item.name}.`];
+        if (colourSoldOut(item, colour)) return [null, `${item.name} in ${colour} is sold out.`];
       } else {
         colour = "";
       }

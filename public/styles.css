@@ -423,6 +423,29 @@ h1 {
   font-weight: 800;
 }
 
+.colour-row.is-sold-out {
+  opacity: 0.72;
+}
+
+.colour-row.is-sold-out .sold-out {
+  margin: 0;
+}
+
+.sold-out-colours {
+  margin: 4px 0 12px;
+}
+
+.sold-out-label {
+  margin: 0 0 8px;
+  font-weight: 800;
+}
+
+.sold-out-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .site-footer {
   border-top: 1px solid var(--line);
   padding: 18px 0 28px;
