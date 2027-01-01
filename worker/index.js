@@ -58,6 +58,11 @@ function cleanText(value, limit) {
     .slice(0, limit);
 }
 
+function cleanDeviceId(value) {
+  const text = String(value || "").trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(text) ? text : "";
+}
+
 function cleanMultiline(value, limit) {
   const lines = String(value || "")
     .split(/\n/)
@@ -656,27 +661,56 @@ function similarSuggestion(left, right) {
   return editDistance(left, right) <= limit;
 }
 
-function groupSuggestions(entries) {
+function suggestionKey(entry) {
+  return String(entry.corrected || entry.text || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ");
+}
+
+function groupSuggestions(entries, deviceId = "") {
   const groups = [];
   for (const entry of entries || []) {
-    const key = String(entry.corrected || entry.text || "")
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .join(" ");
+    const key = suggestionKey(entry);
     if (!key) continue;
     let match = groups.find((group) => similarSuggestion(group.key, key));
     if (!match) {
-      match = { key, label: key, count: 0, examples: [] };
+      match = { key, label: key, count: 0, examples: [], voters: new Set() };
       groups.push(match);
     }
     match.count += 1;
+    const voter = cleanDeviceId(entry.deviceId);
+    if (voter) match.voters.add(voter);
     const original = cleanText(entry.text, 80);
     if (original && !match.examples.includes(original)) match.examples.push(original);
     if (key !== match.key && key.length < match.key.length) match.label = key;
   }
-  groups.sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
-  return groups;
+  const publicGroups = groups.map((group) => {
+    const item = {
+      key: group.key,
+      label: group.label,
+      count: group.count,
+      examples: group.examples,
+    };
+    if (deviceId) item.voted = group.voters.has(deviceId);
+    return item;
+  });
+  publicGroups.sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
+  return publicGroups;
+}
+
+function alreadyVoted(entries, corrected, deviceId) {
+  if (!deviceId) return false;
+  const key = String(corrected || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ");
+  if (!key) return false;
+  return groupSuggestions(entries, deviceId).some(
+    (group) => group.voted && similarSuggestion(group.key, key)
+  );
 }
 
 function safeEqual(left, right) {
@@ -901,7 +935,8 @@ export class Shop extends DurableObject {
     }
 
     if (request.method === "GET" && path === "/api/suggestions") {
-      return json({ groups: groupSuggestions(this.readJson("suggestions", [])) });
+      const deviceId = cleanDeviceId(url.searchParams.get("deviceId") || "");
+      return json({ groups: groupSuggestions(this.readJson("suggestions", []), deviceId) });
     }
 
     if (request.method === "GET" && path === "/api/orders") {
@@ -927,18 +962,32 @@ export class Shop extends DurableObject {
       const [payload, error] = await this.readBody(request, 2000);
       if (error) return json({ error }, 400);
       const text = cleanText((payload || {}).text, 80);
+      const deviceId = cleanDeviceId((payload || {}).deviceId);
       if (text.length < 2) return json({ error: "Type what you want the shop to offer." }, 400);
+      if (!deviceId) return json({ error: "Could not tell this browser apart. Refresh and try again." }, 400);
       const [catalog] = this.loadCatalog();
       const entries = this.readJson("suggestions", []);
       const corrected = correctSuggestion(text, catalog, entries) || text.toLowerCase();
+      if (alreadyVoted(entries, corrected, deviceId)) {
+        return json(
+          {
+            error: "You already asked for that.",
+            alreadyVoted: true,
+            corrected,
+            groups: groupSuggestions(entries, deviceId),
+          },
+          409
+        );
+      }
       entries.push({
         id: new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 20),
         createdAt: new Date().toISOString(),
         text,
         corrected,
+        deviceId,
       });
       this.writeJson("suggestions", entries);
-      return json({ ok: true, corrected, groups: groupSuggestions(entries) }, 201);
+      return json({ ok: true, corrected, groups: groupSuggestions(entries, deviceId) }, 201);
     }
 
     if (request.method === "POST" && path === "/api/orders") {

@@ -466,6 +466,27 @@ function renderSuggestions(groups) {
   }
 }
 
+async function clearSuggestions() {
+  const confirmed = await askConfirm({
+    title: "Clear all suggestions?",
+    message: "This removes every suggestion and count. Use this when you want a fresh list.",
+    confirmLabel: "Yes, clear them",
+    cancelLabel: "Keep suggestions",
+  });
+  if (!confirmed) return;
+  const okEl = document.getElementById("suggest-ok");
+  const errorEl = document.getElementById("suggest-error");
+  showError(errorEl, "");
+  showOk(okEl, "");
+  try {
+    const result = await api("/api/admin/suggestions", { method: "DELETE" });
+    renderSuggestions(result.groups || []);
+    showOk(okEl, "All suggestions cleared.");
+  } catch (error) {
+    showError(errorEl, error.message);
+  }
+}
+
 function shopDeals() {
   return catalogDeals.filter((deal) => deal.freeMode === "any" || deal.freeMode === "list");
 }
@@ -816,6 +837,10 @@ document.getElementById("add-deal-btn").addEventListener("click", () => {
   showError(dealError, "");
   if (dealList.querySelector(".muted")) dealList.replaceChildren();
   dealList.prepend(dealCard({ freeMode: "any", buyQty: 5, freeQty: 1, banner: true }));
+});
+
+document.getElementById("clear-suggestions-btn").addEventListener("click", () => {
+  clearSuggestions();
 });
 
 document.getElementById("add-btn").addEventListener("click", () => {

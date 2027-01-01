@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=2" />
   </head>
   <body>
     <header class="site-header">
@@ -97,11 +97,16 @@
         </section>
 
         <section>
-          <div class="section-head">
-            <h2>Suggestions</h2>
-            <p>Requests are spell-checked and grouped so you can see how many people asked for the same thing.</p>
+          <div class="section-head row-head">
+            <div>
+              <h2>Suggestions</h2>
+              <p>Requests are spell-checked and grouped so you can see how many people asked for the same thing.</p>
+            </div>
+            <button type="button" class="secondary" id="clear-suggestions-btn">Clear all suggestions</button>
           </div>
           <div id="suggest-list" class="suggest-list"></div>
+          <p class="form-ok" id="suggest-ok" hidden></p>
+          <p class="form-error" id="suggest-error" hidden></p>
         </section>
 
         <section>
@@ -138,10 +143,10 @@
       </div>
     </main>
 
-    <script src="config.js"></script>
+    <script src="config.js?v=2"></script>
     <script src="brand.js"></script>
     <script src="shop-math.js"></script>
     <script src="confirm-dialog.js"></script>
-    <script src="dashboard.js"></script>
+    <script src="dashboard.js?v=2"></script>
   </body>
 </html>

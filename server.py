@@ -147,6 +147,14 @@ def clean_text(value, limit):
     return text[:limit]
 
 
+DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
+
+
+def clean_device_id(value) -> str:
+    text = str(value or "").strip()
+    return text if DEVICE_ID_RE.fullmatch(text) else ""
+
+
 def clean_multiline(value, limit):
     lines = [" ".join(line.split()) for line in str(value or "").splitlines()]
     text = "\n".join(lines).strip()
@@ -398,24 +406,54 @@ def similar_suggestion(left: str, right: str) -> bool:
     return edit_distance(left, right) <= limit
 
 
-def group_suggestions(entries) -> list[dict]:
+def suggestion_key(entry) -> str:
+    return " ".join(str(entry.get("corrected") or entry.get("text") or "").lower().split())
+
+
+def group_suggestions(entries, device_id: str = "") -> list[dict]:
     groups: list[dict] = []
     for entry in entries:
-        key = " ".join(str(entry.get("corrected") or entry.get("text") or "").lower().split())
+        key = suggestion_key(entry)
         if not key:
             continue
         match = next((group for group in groups if similar_suggestion(group["key"], key)), None)
         if match is None:
-            match = {"key": key, "label": key, "count": 0, "examples": []}
+            match = {"key": key, "label": key, "count": 0, "examples": [], "voters": set()}
             groups.append(match)
         match["count"] += 1
+        voter = clean_device_id(entry.get("deviceId"))
+        if voter:
+            match["voters"].add(voter)
         original = clean_text(entry.get("text"), 80)
         if original and original not in match["examples"]:
             match["examples"].append(original)
         if key != match["key"] and len(key) < len(match["key"]):
             match["label"] = key
-    groups.sort(key=lambda group: (-group["count"], group["label"]))
-    return groups
+    public = []
+    for group in groups:
+        item = {
+            "key": group["key"],
+            "label": group["label"],
+            "count": group["count"],
+            "examples": group["examples"],
+        }
+        if device_id:
+            item["voted"] = device_id in group["voters"]
+        public.append(item)
+    public.sort(key=lambda group: (-group["count"], group["label"]))
+    return public
+
+
+def already_voted(entries, corrected: str, device_id: str) -> bool:
+    if not device_id:
+        return False
+    key = " ".join(str(corrected or "").lower().split())
+    if not key:
+        return False
+    for group in group_suggestions(entries, device_id):
+        if group.get("voted") and similar_suggestion(group["key"], key):
+            return True
+    return False
 
 
 def money_cents(value) -> int:
@@ -981,9 +1019,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(200, {"ok": self.is_admin()})
             return
         if path == "/api/suggestions":
-            catalog, _ = load_catalog()
+            device_id = clean_device_id(parse_qs(urlparse(self.path).query).get("deviceId", [""])[0])
             entries = read_json(SUGGESTIONS_PATH, [])
-            self.send_json(200, {"groups": group_suggestions(entries)})
+            self.send_json(200, {"groups": group_suggestions(entries, device_id)})
             return
         if path == "/api/admin/spell":
             if not self.require_admin():
@@ -1010,23 +1048,39 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {"error": error})
                 return
             text = clean_text((payload or {}).get("text"), 80)
+            device_id = clean_device_id((payload or {}).get("deviceId"))
             if len(text) < 2:
                 self.send_json(400, {"error": "Type what you want the shop to offer."})
+                return
+            if not device_id:
+                self.send_json(400, {"error": "Could not tell this browser apart. Refresh and try again."})
                 return
             with CATALOG_LOCK:
                 catalog, _ = load_catalog()
                 entries = read_json(SUGGESTIONS_PATH, [])
                 corrected = correct_suggestion(text, catalog, entries) or text.lower()
+                if already_voted(entries, corrected, device_id):
+                    self.send_json(
+                        409,
+                        {
+                            "error": "You already asked for that.",
+                            "alreadyVoted": True,
+                            "corrected": corrected,
+                            "groups": group_suggestions(entries, device_id),
+                        },
+                    )
+                    return
                 entries.append(
                     {
                         "id": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f"),
                         "createdAt": datetime.now(timezone.utc).isoformat(),
                         "text": text,
                         "corrected": corrected,
+                        "deviceId": device_id,
                     }
                 )
                 write_json(SUGGESTIONS_PATH, entries)
-                groups = group_suggestions(entries)
+                groups = group_suggestions(entries, device_id)
             self.send_json(201, {"ok": True, "corrected": corrected, "groups": groups})
             return
         if path == "/api/orders":

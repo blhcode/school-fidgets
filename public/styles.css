@@ -843,6 +843,12 @@ button.suggest-card {
   cursor: pointer;
 }
 
+button.suggest-card.is-voted,
+button.suggest-card:disabled {
+  cursor: default;
+  opacity: 0.82;
+}
+
 @media (max-width: 860px) {
   .hero-grid,
   .product-grid,

@@ -3,6 +3,7 @@ const textEl = document.getElementById("suggest-text");
 const errorEl = document.getElementById("suggest-error");
 const okEl = document.getElementById("suggest-ok");
 const listEl = document.getElementById("suggest-list");
+let sending = false;
 
 function showError(message) {
   errorEl.hidden = !message;
@@ -33,13 +34,23 @@ function renderGroups(groups) {
     const label = document.createElement("span");
     label.textContent = group.label;
     button.append(label, count);
-    button.addEventListener("click", () => sendSuggestion(group.label));
+    if (group.voted) {
+      button.disabled = true;
+      button.classList.add("is-voted");
+      const note = document.createElement("p");
+      note.className = "muted";
+      note.textContent = "You already asked for this.";
+      button.append(note);
+    } else {
+      button.addEventListener("click", () => sendSuggestion(group.label));
+    }
     listEl.append(button);
   }
 }
 
 async function loadSuggestions() {
-  const response = await shopFetch("/api/suggestions");
+  const deviceId = shopDeviceId();
+  const response = await shopFetch(`/api/suggestions?deviceId=${encodeURIComponent(deviceId)}`);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not load suggestions.");
   renderGroups(data.groups || []);
@@ -59,6 +70,7 @@ async function loadShopName() {
 }
 
 async function sendSuggestion(text) {
+  if (sending) return;
   showError("");
   showOk("");
   const value = String(text || "").trim();
@@ -66,13 +78,20 @@ async function sendSuggestion(text) {
     showError("Type what you want the shop to offer.");
     return;
   }
+  sending = true;
   try {
     const response = await shopFetch("/api/suggestions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: value }),
+      body: JSON.stringify({ text: value, deviceId: shopDeviceId() }),
     });
     const data = await response.json().catch(() => ({}));
+    if (data.groups) renderGroups(data.groups);
+    if (response.status === 409 || data.alreadyVoted) {
+      textEl.value = "";
+      showError(data.error || "You already asked for that.");
+      return;
+    }
     if (!response.ok) {
       showError(data.error || "Could not send that suggestion.");
       return;
@@ -80,9 +99,10 @@ async function sendSuggestion(text) {
     textEl.value = "";
     const corrected = data.corrected && data.corrected !== value.toLowerCase() ? ` Counted as “${data.corrected}”.` : "";
     showOk(`Thanks. Your suggestion is in.${corrected}`);
-    renderGroups(data.groups || []);
   } catch (error) {
     showError("Could not send that suggestion. Try again.");
+  } finally {
+    sending = false;
   }
 }
 
