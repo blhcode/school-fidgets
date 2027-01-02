@@ -50,7 +50,7 @@ function currentLines() {
           colour,
           quantity,
           details: (state.details[item.id] || "").trim(),
-          unitPrice: salePrice(item),
+          unitPrice: salePrice(item, colour),
           customDetails: Boolean(item.customDetails),
           name: item.name,
         });
@@ -211,6 +211,7 @@ function renderItems() {
             return `
           <div class="colour-row">
             ${swatch}
+            ${colour ? priceHtml(item, colour) : ""}
             ${left === null ? "" : `<p class="stock-left">${left} left</p>`}
             <div class="stepper">
               <button type="button" data-minus="${key}" aria-label="Fewer ${item.name} ${colour}">−</button>

@@ -1,5 +1,13 @@
+# Affix file for en_AU Hunspell Dictionary.
+#
+# Version 2026.02.25
+# Wed Feb 25 15:37:24 2026 -0500 [7e99eda]
+# 
+# https://wordlist.aspell.net
+# 
+
 SET UTF-8
-TRY esiaénrtolcdugmfphbyvkw-'.zqjxSNRTLCGDMFPHBEAUYOIVKWóöâôZQJXÅçèîêàïüäñ
+TRY esianrtolcdugmphbyfvkwzESIANRTOLCDUGMPHBYFVKWZ'
 ICONV 1
 ICONV ’ '
 NOSUGGEST !

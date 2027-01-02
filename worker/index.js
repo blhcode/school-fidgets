@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import nspell from "nspell";
 import seedCatalog from "./seed.json";
-import aff from "./dict/en_US.aff";
-import dic from "./dict/en_US.dic";
+import aff from "./dict/en_AU.aff";
+import dic from "./dict/en_AU.dic";
 
 const SPELL = nspell(aff, dic);
 
@@ -105,6 +105,19 @@ const DEFAULT_COLOUR_LOOKS = {
   White: { kind: "solid", color: "#f4f1ea" },
   Navy: { kind: "solid", color: "#1d3557" },
   Multicolour: { kind: "gradient", from: "#ef7d32", to: "#7b4dff", angle: 135 },
+  Yellow: { kind: "solid", color: "#e6b800" },
+  Brown: { kind: "solid", color: "#8b5a2b" },
+  Grey: { kind: "solid", color: "#8a8f99" },
+  Silver: { kind: "solid", color: "#c0c4cc" },
+};
+
+const COLOUR_NAME_ALIASES = {
+  multicolor: "Multicolour",
+  multicolour: "Multicolour",
+  gray: "Grey",
+  grey: "Grey",
+  color: "Colour",
+  colour: "Colour",
 };
 
 function cleanHex(value, fallback = "") {
@@ -115,8 +128,27 @@ function cleanHex(value, fallback = "") {
   return fallback;
 }
 
+function titleColourName(value) {
+  return cleanText(value, 30)
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function canonicalColourName(value) {
+  const titled = titleColourName(value);
+  const key = titled.toLowerCase();
+  const compact = key.replaceAll(" ", "");
+  if (COLOUR_NAME_ALIASES[key] || COLOUR_NAME_ALIASES[compact]) {
+    return COLOUR_NAME_ALIASES[key] || COLOUR_NAME_ALIASES[compact];
+  }
+  return Object.keys(DEFAULT_COLOUR_LOOKS).find((name) => name.toLowerCase() === key) || titled;
+}
+
 function defaultColourLook(name) {
-  return { ...(DEFAULT_COLOUR_LOOKS[name] || { kind: "solid", color: "#8a8f99" }) };
+  const canonical = canonicalColourName(name);
+  return { ...(DEFAULT_COLOUR_LOOKS[canonical] || DEFAULT_COLOUR_LOOKS[name] || { kind: "solid", color: "#8a8f99" }) };
 }
 
 function parseColourLook(raw, name) {
@@ -156,7 +188,7 @@ function parseColours(value) {
   const colours = [];
   const seen = new Set();
   for (const part of parts) {
-    const colour = cleanText(part, 30);
+    const colour = canonicalColourName(part);
     const key = colour.toLowerCase();
     if (colour && !seen.has(key)) {
       colours.push(colour);
@@ -302,6 +334,10 @@ function migrateItemStock(item) {
     }
     const entry = { soldOut: Boolean(soldOut) };
     if (stock !== null) entry.stock = stock;
+    if (raw && typeof raw === "object" && "price" in raw) {
+      const price = parseColourPrice(raw.price);
+      if (price !== false && price !== null) entry.price = price;
+    }
     colourStock[colour] = entry;
   }
   item.colourStock = colourStock;
@@ -328,6 +364,13 @@ function parseColourStock(raw, colours, name) {
     const soldOut = Boolean(entryRaw.soldOut) || stock === 0;
     const entry = { soldOut };
     if (stock !== null) entry.stock = stock;
+    if ("price" in entryRaw) {
+      const price = parseColourPrice(entryRaw.price);
+      if (price === false) {
+        return [null, `Price for ${name} in ${colour} must be between $0 and $100.`];
+      }
+      if (price !== null) entry.price = price;
+    }
     colourStock[colour] = entry;
   }
   return [colourStock, null];
@@ -394,8 +437,26 @@ function moneyCents(value) {
   return Math.round(Number(value || 0) * 100);
 }
 
-function salePrice(item) {
-  const cents = moneyCents(item.price);
+function parseColourPrice(value) {
+  if (value === "" || value === null || value === undefined) return null;
+  const price = Math.round(Number(value) * 100) / 100;
+  if (!Number.isFinite(price) || price < 0 || price > 100) return false;
+  return price;
+}
+
+function colourPrice(item, colour = "") {
+  if (colour) {
+    const entry = colourEntry(item, colour);
+    if (entry && typeof entry === "object" && "price" in entry) {
+      const parsed = parseColourPrice(entry.price);
+      if (parsed !== false && parsed !== null) return parsed;
+    }
+  }
+  return Math.round(Number(item.price || 0) * 100) / 100;
+}
+
+function salePrice(item, colour = "") {
+  const cents = moneyCents(colourPrice(item, colour));
   let percent = Number.parseInt(item.discountPercent || 0, 10);
   if (!Number.isFinite(percent)) percent = 0;
   percent = Math.max(0, Math.min(percent, 90));
@@ -626,8 +687,8 @@ function addChoiceGifts(lines, catalog, rawPicks) {
         colour,
         quantity: 1,
         details,
-        originalPrice: Math.round(Number(item.price || 0) * 100) / 100,
-        unitPrice: salePrice(item),
+        originalPrice: colourPrice(item, colour),
+        unitPrice: salePrice(item, colour),
         discountPercent: Number(item.discountPercent || 0),
         freeQuantity: 1,
         gift: true,
@@ -829,6 +890,50 @@ function suggestionLimit(word) {
 function closeEnough(word, pick) {
   if (!pick || pick.includes(" ")) return false;
   return editDistance(word, pick.toLowerCase()) <= suggestionLimit(word);
+}
+
+function colourSpellWords() {
+  return new Set(Object.keys(DEFAULT_COLOUR_LOOKS).map((name) => name.toLowerCase()));
+}
+
+function colourPrefixPending(token) {
+  const lower = String(token || "").toLowerCase();
+  const names = new Set([
+    ...colourSpellWords(),
+    ...Object.keys(COLOUR_NAME_ALIASES),
+    ...Object.values(COLOUR_NAME_ALIASES).map((name) => name.toLowerCase()),
+  ]);
+  return [...names].some((name) => name.startsWith(lower) && name !== lower);
+}
+
+function hunspellColourPick(token, complete = true) {
+  const lower = String(token || "").toLowerCase();
+  const alias = COLOUR_NAME_ALIASES[lower];
+  if (alias) return alias.toLowerCase();
+  const colours = colourSpellWords();
+  addSpellWords(colours);
+  if (colours.has(lower) || SPELL.correct(lower)) return lower;
+  if (!complete && colourPrefixPending(lower)) return lower;
+  const suggestions = [];
+  for (const suggestion of SPELL.suggest(lower) || []) {
+    if (suggestion.includes(" ") || suggestion.includes("-")) continue;
+    const pick = suggestion.toLowerCase();
+    if (pick === lower || !closeEnough(lower, pick)) continue;
+    if (colours.has(pick) || SPELL.correct(pick)) suggestions.push(pick);
+  }
+  const colourHits = suggestions.filter((pick) => colours.has(pick));
+  if (colourHits.length) return colourHits[0];
+  const sameStart = suggestions.filter((pick) => pick.slice(0, 1) === lower.slice(0, 1));
+  if (sameStart.length) return sameStart[0];
+  return suggestions[0] || lower;
+}
+
+function correctColourName(text, complete = true) {
+  return (String(text || "").match(WORD_RE) || [])
+    .map((token) => hunspellColourPick(token, complete))
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 function correctSuggestion(text, catalog, entries) {
@@ -1088,8 +1193,8 @@ export class Shop extends DurableObject {
         colour,
         quantity,
         details,
-        originalPrice: Math.round(Number(item.price || 0) * 100) / 100,
-        unitPrice: salePrice(item),
+        originalPrice: colourPrice(item, colour),
+        unitPrice: salePrice(item, colour),
         discountPercent: Number(item.discountPercent || 0),
         freeQuantity: 0,
       });
@@ -1155,8 +1260,13 @@ export class Shop extends DurableObject {
       const denied = this.requireAdmin(request);
       if (denied) return denied;
       const query = url.searchParams.get("q") || "";
+      const kind = url.searchParams.get("kind") || "";
+      const complete = url.searchParams.get("complete") !== "0";
       const [catalog] = this.loadCatalog();
-      return json({ query, corrected: correctQuery(query, catalog) });
+      return json({
+        query,
+        corrected: kind === "colour" ? correctColourName(query, complete) : correctQuery(query, catalog),
+      });
     }
 
     if (request.method === "POST" && path === "/api/suggestions") {

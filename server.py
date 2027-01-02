@@ -32,8 +32,8 @@ DEFAULT_PICKUP = (
 SESSIONS: set[str] = set()
 CATALOG_LOCK = threading.Lock()
 MAX_STOCK = 9999
-HUNSPELL_AFF = Path("/usr/share/hunspell/en_US.aff")
-HUNSPELL_DIC = Path("/usr/share/hunspell/en_US.dic")
+HUNSPELL_AFF = ROOT / "worker" / "dict" / "en_AU.aff"
+HUNSPELL_DIC = ROOT / "worker" / "dict" / "en_AU.dic"
 WORD_RE = re.compile(r"[A-Za-z]+")
 
 
@@ -185,6 +185,10 @@ def migrate_item_stock(item) -> dict:
         entry = {"soldOut": bool(sold_out)}
         if stock is not None:
             entry["stock"] = stock
+        if isinstance(raw, dict) and "price" in raw:
+            price = parse_colour_price(raw.get("price"))
+            if price is not False and price is not None:
+                entry["price"] = price
         colour_stock[colour] = entry
     item["colourStock"] = colour_stock
     item.pop("stock", None)
@@ -210,6 +214,12 @@ def parse_colour_stock(raw, colours: list[str], name: str):
         entry = {"soldOut": sold_out}
         if stock is not None:
             entry["stock"] = stock
+        if "price" in entry_raw:
+            price = parse_colour_price(entry_raw.get("price"))
+            if price is False:
+                return None, f"Price for {name} in {colour} must be between $0 and $100."
+            if price is not None:
+                entry["price"] = price
         colour_stock[colour] = entry
     return colour_stock, None
 
@@ -325,6 +335,19 @@ DEFAULT_COLOUR_LOOKS = {
     "White": {"kind": "solid", "color": "#f4f1ea"},
     "Navy": {"kind": "solid", "color": "#1d3557"},
     "Multicolour": {"kind": "gradient", "from": "#ef7d32", "to": "#7b4dff", "angle": 135},
+    "Yellow": {"kind": "solid", "color": "#e6b800"},
+    "Brown": {"kind": "solid", "color": "#8b5a2b"},
+    "Grey": {"kind": "solid", "color": "#8a8f99"},
+    "Silver": {"kind": "solid", "color": "#c0c4cc"},
+}
+
+COLOUR_NAME_ALIASES = {
+    "multicolor": "Multicolour",
+    "multicolour": "Multicolour",
+    "gray": "Grey",
+    "grey": "Grey",
+    "color": "Colour",
+    "colour": "Colour",
 }
 
 
@@ -335,8 +358,26 @@ def clean_hex(value, fallback: str = "") -> str:
     return fallback
 
 
+def title_colour_name(value) -> str:
+    parts = clean_text(value, 30).split()
+    return " ".join(part[:1].upper() + part[1:].lower() for part in parts)
+
+
+def canonical_colour_name(value) -> str:
+    titled = title_colour_name(value)
+    key = titled.lower()
+    compact = key.replace(" ", "")
+    if key in COLOUR_NAME_ALIASES or compact in COLOUR_NAME_ALIASES:
+        return COLOUR_NAME_ALIASES.get(key) or COLOUR_NAME_ALIASES[compact]
+    for name in DEFAULT_COLOUR_LOOKS:
+        if name.lower() == key:
+            return name
+    return titled
+
+
 def default_colour_look(name: str) -> dict:
-    look = DEFAULT_COLOUR_LOOKS.get(name) or {"kind": "solid", "color": "#8a8f99"}
+    canonical = canonical_colour_name(name)
+    look = DEFAULT_COLOUR_LOOKS.get(canonical) or DEFAULT_COLOUR_LOOKS.get(name) or {"kind": "solid", "color": "#8a8f99"}
     return dict(look)
 
 
@@ -382,7 +423,7 @@ def parse_colours(value) -> list[str]:
     colours = []
     seen = set()
     for part in parts:
-        colour = clean_text(part, 30)
+        colour = canonical_colour_name(part)
         key = colour.lower()
         if colour and key not in seen:
             colours.append(colour)
@@ -531,6 +572,51 @@ def closest_word(word: str, choices: set[str], limit: int = 2):
     return best
 
 
+def colour_spell_words() -> set[str]:
+    return {name.lower() for name in DEFAULT_COLOUR_LOOKS}
+
+
+def colour_prefix_pending(token: str) -> bool:
+    lower = token.lower()
+    names = colour_spell_words() | set(COLOUR_NAME_ALIASES) | {name.lower() for name in COLOUR_NAME_ALIASES.values()}
+    return any(name.startswith(lower) and name != lower for name in names)
+
+
+def hunspell_colour_pick(token: str, complete: bool = True) -> str:
+    lower = token.lower()
+    alias = COLOUR_NAME_ALIASES.get(lower)
+    if alias:
+        return alias.lower()
+    colours = colour_spell_words()
+    for word in colours:
+        HUNSPELL.add(word)
+    if lower in colours or HUNSPELL.spell(lower):
+        return lower
+    if not complete and colour_prefix_pending(lower):
+        return lower
+    suggestions = []
+    for suggestion in HUNSPELL.suggest(lower):
+        if " " in suggestion or "-" in suggestion:
+            continue
+        pick = suggestion.lower()
+        if pick == lower or not close_enough(lower, pick):
+            continue
+        if pick in colours or HUNSPELL.spell(pick):
+            suggestions.append(pick)
+    colour_hits = [pick for pick in suggestions if pick in colours]
+    if colour_hits:
+        return colour_hits[0]
+    same_start = [pick for pick in suggestions if pick[:1] == lower[:1]]
+    if same_start:
+        return same_start[0]
+    return suggestions[0] if suggestions else lower
+
+
+def correct_colour_name(text: str, complete: bool = True) -> str:
+    words = [hunspell_colour_pick(token, complete=complete) for token in WORD_RE.findall(str(text or ""))]
+    return " ".join(word[:1].upper() + word[1:] for word in words if word)
+
+
 def correct_query(query: str, catalog) -> str:
     vocab = catalog_words(catalog)
     for word in vocab:
@@ -660,8 +746,33 @@ def money_cents(value) -> int:
     return int(round(float(value or 0) * 100))
 
 
-def sale_price(item) -> float:
-    cents = money_cents(item.get("price"))
+def parse_colour_price(value):
+    if value in ("", None):
+        return None
+    try:
+        price = round(float(value), 2)
+    except (TypeError, ValueError):
+        return False
+    if price < 0 or price > 100:
+        return False
+    return price
+
+
+def colour_price(item, colour: str = "") -> float:
+    if colour:
+        entry = colour_entry(item, colour)
+        if isinstance(entry, dict) and "price" in entry:
+            parsed = parse_colour_price(entry.get("price"))
+            if parsed is not False and parsed is not None:
+                return parsed
+    try:
+        return round(float(item.get("price") or 0), 2)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def sale_price(item, colour: str = "") -> float:
+    cents = money_cents(colour_price(item, colour))
     try:
         percent = int(item.get("discountPercent") or 0)
     except (TypeError, ValueError):
@@ -918,7 +1029,7 @@ def add_choice_gifts(lines, catalog, raw_picks):
                 if not details:
                     custom_label = item.get("customLabel") or "custom details"
                     return f"Fill in {custom_label.lower()} for the free {item['name']}."
-            original = round(float(item.get("price") or 0), 2)
+            original = colour_price(item, colour)
             lines.append(
                 {
                     "itemId": item_id,
@@ -927,7 +1038,7 @@ def add_choice_gifts(lines, catalog, raw_picks):
                     "quantity": 1,
                     "details": details,
                     "originalPrice": original,
-                    "unitPrice": sale_price(item),
+                    "unitPrice": sale_price(item, colour),
                     "discountPercent": int(item.get("discountPercent") or 0),
                     "freeQuantity": 1,
                     "gift": True,
@@ -1119,8 +1230,8 @@ def validate_order(payload):
                 label = item.get("customLabel") or "custom details"
                 return None, f"Fill in {label.lower()} for {item['name']}."
 
-        original = round(float(item.get("price") or 0), 2)
-        price = sale_price(item)
+        original = colour_price(item, colour)
+        price = sale_price(item, colour)
         lines.append(
             {
                 "itemId": item_id,
@@ -1240,8 +1351,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.require_admin():
                 return
             query = parse_qs(urlparse(self.path).query).get("q", [""])[0]
+            kind = parse_qs(urlparse(self.path).query).get("kind", [""])[0]
+            complete = parse_qs(urlparse(self.path).query).get("complete", ["1"])[0] != "0"
             catalog, _ = load_catalog()
-            corrected = correct_query(query, catalog)
+            corrected = correct_colour_name(query, complete=complete) if kind == "colour" else correct_query(query, catalog)
             self.send_json(200, {"query": query, "corrected": corrected})
             return
         if path in ("/orders", "/dashboard", "/order", "/suggestions"):

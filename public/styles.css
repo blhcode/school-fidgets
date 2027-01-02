@@ -440,6 +440,11 @@ h1 {
   font-weight: 800;
 }
 
+.colour-price-hint {
+  margin: 0 0 10px;
+  color: var(--muted, #5c6570);
+}
+
 .colour-stock-rows {
   display: grid;
   gap: 10px;
